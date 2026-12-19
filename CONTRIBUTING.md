@@ -161,9 +161,12 @@ request changes behaviour, add a changeset and commit the generated file with yo
 npm run changeset
 ```
 
-Pick the bump, then write the entry for people who use the library. While the version is
-**0.x**, a change that could break an existing integration is a **minor** bump, and so is a new
-feature; fixes and changes nobody has to react to are **patch**. Pull requests without behaviour
+Pick the bump, then write the entry for people who use the library. `oracular` is at **1.x**: a
+new feature is a **minor** bump, fixes and changes nobody has to react to are **patch**, and a
+change that could break an existing integration is a **major**, which the stability page
+promises not to make within a major, so open an issue before writing one. `@oracular/react` is
+still **0.x**, where a change that could break an existing integration is a **minor** bump, and
+so is a new feature. Pull requests without behaviour
 changes (docs, CI, tests, refactors with identical output) need no changeset; the advisory
 "Changeset present" check on PRs will note the absence, and that is fine.
 
