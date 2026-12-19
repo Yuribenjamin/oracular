@@ -91,6 +91,8 @@ The same three types are used everywhere in the library (`createState`, `observe
 
 Learning is per user. Give each account its own state and never share one across users or devices unless you want them to learn from each other. A signed-out visitor can have an anonymous state that you drop or merge on sign-in, as you see fit; the engine has no opinion. With `@oracular/react`, `store.clear()` drops the stored state and starts fresh, and `await store.dispose()` stops a store's writes before you wipe its storage yourself.
 
+One user can still have the app open more than once. In a browser every tab holds its own copy of the state and all of them save under one key, so a tab that writes what it holds writes over what the others recorded since it last read. The `@oracular/react` store handles this for `localStorageAdapter`: it reads the key before each write, applies its unsaved operations to what another tab wrote, and follows the `storage` event. In an integration of your own, do the same: before a write, read the key, and if it is not what you last read or wrote, `deserialize` it and `observe` the events you have not saved onto it.
+
 ## Reference
 
 - [`serialize`](/api/functions/serialize), [`deserialize`](/api/functions/deserialize), [`DeserializeOptions`](/api/interfaces/DeserializeOptions), [`Migrate`](/api/type-aliases/Migrate), [`EngineState`](/api/interfaces/EngineState).
