@@ -1,6 +1,6 @@
 {
   "name": "oracular",
-  "version": "0.19.0",
+  "version": "1.0.0-rc.0",
   "description": "On-device intent engine. Your app learns when the user is ready. Nothing leaves the device.",
   "keywords": [
     "oracular",
