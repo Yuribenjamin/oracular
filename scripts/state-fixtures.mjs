@@ -49,6 +49,7 @@ export const VERSIONS = [
   '1.0.0-rc.0',
   '1.0.0-rc.1',
   '1.0.0-rc.2',
+  '1.0.0',
 ];
 
 /** The values of `learning.lift` beside the default, accepted from 0.9.0 and removed in 0.19.0. */
