@@ -6,4 +6,4 @@
 
 Nothing changes from 0.19.0. No export, option or report field is added or removed, `STATE_VERSION` stays 4 and `RECORD_VERSION` stays 1, and a state saved by any release since 0.1.0 loads as before.
 
-**What to do.** Nothing in code. Move a `^0.19.0` range in `package.json` to `^1.0.0`. `@oracular/react` 0.5.1 and later accept `oracular` 1.x.
+**What to do.** Nothing in code. To try a release candidate, install `oracular@rc`: a `^1.0.0` range does not match a candidate. Once 1.0.0 is out, move a `^0.19.0` range in `package.json` to `^1.0.0`. `@oracular/react` 0.5.1 and later accept the candidates and `oracular` 1.x.
