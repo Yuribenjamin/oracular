@@ -85,13 +85,15 @@ export function usePrediction(
   const threshold = opts?.threshold;
   const z = opts?.z;
   const cooldown = opts?.cooldown;
+  const outcomeCooldown = opts?.outcomeCooldown;
   const bound = opts?.bound;
   return useMemo(() => {
     const o: RevealOptions = {};
     if (threshold !== undefined) o.threshold = threshold;
     if (z !== undefined) o.z = z;
     if (cooldown !== undefined) o.cooldown = cooldown;
+    if (outcomeCooldown !== undefined) o.outcomeCooldown = outcomeCooldown;
     if (bound !== undefined) o.bound = bound;
     return predict(state, intent, store.now(), o);
-  }, [state, store, intent, threshold, z, cooldown, bound]);
+  }, [state, store, intent, threshold, z, cooldown, outcomeCooldown, bound]);
 }
