@@ -34,7 +34,12 @@ describe('@oracular/react packaging', () => {
       default: './dist/index.cjs',
     });
     expect(pkg.dependencies).toBeUndefined();
-    expect(pkg.peerDependencies).toStrictEqual({ oracular: '>=0.18.0 <2', react: '>=18' });
+    // The second alternative is for the 1.0 release candidates: a range without a prerelease in it
+    // does not match `1.0.0-rc.0`, and npm then refuses to install this package next to one.
+    expect(pkg.peerDependencies).toStrictEqual({
+      oracular: '>=0.18.0 <2 || ^1.0.0-rc.0',
+      react: '>=18',
+    });
     expect(pkg.files).toStrictEqual(['dist', 'README.md', 'CHANGELOG.md', 'LICENSE']);
     expect(pkg.sideEffects).toBe(false);
     expect(pkg.publishConfig).toStrictEqual({ access: 'public' });
