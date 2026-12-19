@@ -29,10 +29,19 @@ describe('@oracular/react packaging', () => {
   it('mirrors the root exports map condition for condition, and declares only peers', () => {
     expect(Object.keys(pkg.exports)).toStrictEqual(['.', './package.json']);
     expect(pkg.exports['.']).toStrictEqual({
+      'react-native': { types: './dist/index.d.cts', default: './dist/index.cjs' },
       import: { types: './dist/index.d.ts', default: './dist/index.js' },
       require: { types: './dist/index.d.cts', default: './dist/index.cjs' },
       default: './dist/index.cjs',
     });
+    // Key order is the contract: react-native first, so that Metro lands every statement of a
+    // React Native app on one build, and with it one context.
+    expect(Object.keys(pkg.exports['.'])).toStrictEqual([
+      'react-native',
+      'import',
+      'require',
+      'default',
+    ]);
     expect(pkg.dependencies).toBeUndefined();
     // The second alternative is for the 1.0 release candidates: a range without a prerelease in it
     // does not match `1.0.0-rc.0`, and npm then refuses to install this package next to one.

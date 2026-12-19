@@ -36,6 +36,8 @@ import { createState, observe, shouldReveal } from 'oracular';
 const { createState, observe, shouldReveal } = require('oracular');
 ```
 
+React Native's tools assert a `react-native` condition, and the map answers it with the CommonJS build for `import` and `require` alike: Metro on iOS and Android, Jest's React Native environment, and TypeScript under Expo's tsconfig. Metro chooses per statement, so without it an app that wrote both would bundle two copies.
+
 ## Runtimes
 
 The source is compiled against the ES2020 standard library only, with no DOM or Node type definitions available to it, so it cannot accidentally depend on either. It runs unchanged in:

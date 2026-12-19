@@ -28,6 +28,10 @@
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
+      "react-native": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      },
       "import": {
         "types": "./dist/index.d.ts",
         "default": "./dist/index.js"
@@ -62,7 +66,7 @@
     "test:watch": "vitest",
     "test:react18": "node scripts/react18.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json --noEmit",
-    "smoke": "node scripts/smoke.cjs && node scripts/smoke.mjs && node scripts/peer-check.mjs",
+    "smoke": "node scripts/smoke.cjs && node scripts/smoke.mjs && node scripts/peer-check.mjs && node ../../scripts/smoke-conditions.mjs @oracular/react",
     "size": "size-limit",
     "pack:check": "node scripts/pack-check.mjs",
     "check": "npm run typecheck && npm test && npm run build && npm run smoke && npm run size && npm run pack:check",

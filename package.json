@@ -32,6 +32,10 @@
   },
   "exports": {
     ".": {
+      "react-native": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      },
       "import": {
         "types": "./dist/index.d.ts",
         "default": "./dist/index.js"
@@ -43,6 +47,10 @@
       "default": "./dist/index.cjs"
     },
     "./presets": {
+      "react-native": {
+        "types": "./dist/presets.d.cts",
+        "default": "./dist/presets.cjs"
+      },
       "import": {
         "types": "./dist/presets.d.ts",
         "default": "./dist/presets.js"
@@ -54,6 +62,10 @@
       "default": "./dist/presets.cjs"
     },
     "./inspect": {
+      "react-native": {
+        "types": "./dist/inspect.d.cts",
+        "default": "./dist/inspect.cjs"
+      },
       "import": {
         "types": "./dist/inspect.d.ts",
         "default": "./dist/inspect.js"
@@ -111,7 +123,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.cli.json --noEmit && tsc -p tsconfig.test.json --noEmit",
     "lint": "biome ci .",
     "format": "biome check --write .",
-    "smoke": "node scripts/smoke.cjs && node scripts/smoke.mjs && node scripts/smoke-cli.mjs",
+    "smoke": "node scripts/smoke.cjs && node scripts/smoke.mjs && node scripts/smoke-cli.mjs && node scripts/smoke-conditions.mjs oracular oracular/presets oracular/inspect",
     "size": "size-limit",
     "pack:check": "node scripts/pack-check.mjs",
     "check:core": "npm run lint && npm run typecheck && npm test && npm run build && npm run smoke && npm run size && npm run pack:check",

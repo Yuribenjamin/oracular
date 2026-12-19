@@ -22,7 +22,7 @@ Individual steps:
 | `npm run typecheck`     | `tsc` over `src/` against the ES2020 library only, `cli/` with Node types, then tests |
 | `npm test`              | vitest, once (`npm run test:watch` to iterate)                |
 | `npm run build`         | tsup → `dist/`: the main entry and the bin, then `oracular/presets`, then `oracular/inspect` (each ESM, CJS, `.d.ts`); the subpaths build in turn so a build running at the same time can never clean their declarations away |
-| `npm run smoke`         | runs the built output through the `exports` map in CJS and ESM, and the bin on the fixture logs |
+| `npm run smoke`         | runs the built output through the `exports` map in CJS and ESM, the bin on the fixture logs, and checks which build each entry point resolves to, also under the `react-native` condition |
 | `npm run size`          | size-limit: min+gzip size of the ESM build against the budget in `.size-limit.json` |
 | `npm run pack:check`    | packs the package, asserts the exact file list and that the packed `package.json` is the repository's without `workspaces`, runs publint (strict) and attw on the tarball |
 | `npm run docs:dev`      | the documentation site locally (regenerates the API reference first) |
