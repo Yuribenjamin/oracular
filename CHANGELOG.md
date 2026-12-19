@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.0.0
+
+### Major Changes
+
+- [#105](https://github.com/Yuribenjamin/oracular/pull/105) [`85f48b5`](https://github.com/Yuribenjamin/oracular/commit/85f48b5e8af29656b162c90d0b0021c0ef35ad9f) Thanks [@Yuribenjamin](https://github.com/Yuribenjamin)! - **1.0: the API and the state format are commitments.** From this release a breaking change to an export, an option, the serialized state, the recorder format, the config schema, an error type or a `--json` report of the CLI needs a major, and nothing public is removed within one: [Stability and 1.0](https://yuribenjamin.github.io/oracular/guide/stability) has the rules. The state format changes only in a major: `STATE_VERSION` stays 4 for all of 1.x, so a state moves between any two 1.x releases in both directions. The size ceiling of 9 kB for the `oracular` entry is not raised within the major.
+  
+  The API is the one 0.19.0 has. No export, option or report field is added or removed, `STATE_VERSION` stays 4 and `RECORD_VERSION` stays 1, and a state saved by any release since 0.1.0 loads as before. The engine's code is the code of 0.19.0: the two fixes under Patch Changes, which the release candidates brought, are in the published manifest.
+  
+  **What to do.** Nothing in code. Move a `^0.19.0` range in `package.json` to `^1.0.0`. `@oracular/react` 0.5.1 and later accept `oracular` 1.x.
+
+### Patch Changes
+
+- [#109](https://github.com/Yuribenjamin/oracular/pull/109) [`f851323`](https://github.com/Yuribenjamin/oracular/commit/f8513235735c4bf5e411220bd8b218b077252496) Thanks [@Yuribenjamin](https://github.com/Yuribenjamin)! - **Installing with Yarn 1 no longer warns about workspaces.** The repository root is both the `oracular` package and its npm workspace root, so the published `package.json` declared `workspaces`. Yarn 1 reads that field in an installed package and printed `warning Workspaces can only be enabled in private projects.` on every install of an app that depends on oracular, several times per install. Found by installing `1.0.0-rc.0` in a production app with Yarn 1.22; 0.19.0 does the same. The tarball's `package.json` is now the repository's without that field, and nothing else in the package changes.
+  
+  **What to do.** Nothing: the warning goes away with the upgrade.
+
+- [#118](https://github.com/Yuribenjamin/oracular/pull/118) [`88c9306`](https://github.com/Yuribenjamin/oracular/commit/88c9306d3b6111e75c2a9aa0b3cbca6c3a247fd0) Thanks [@Yuribenjamin](https://github.com/Yuribenjamin)! - **React Native: one build, whatever the app writes.** The export maps of both packages gain a `react-native` condition that points at the CommonJS build. Metro chooses a build per statement: `import` took the ESM build and `require` the CommonJS one, so an app that used both bundled two copies of each package, and for `@oracular/react` two contexts, with a provider from one copy invisible to the hooks of the other. Seen in the Android export of a production app: one `require` next to the imports put four files in the bundle where there had been two. With the condition, Metro on iOS and Android, Jest's React Native environment and TypeScript under Expo's tsconfig all resolve the one build. Node and web bundlers do not assert the condition and resolve as before; so does a web target built by Metro.
+  
+  **What to do.** Nothing. On iOS and Android the bundle now holds the CommonJS build where it held the ESM one; both come from the same source.
+
 ## 1.0.0-rc.2
 
 ### Patch Changes

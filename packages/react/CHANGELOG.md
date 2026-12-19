@@ -1,5 +1,27 @@
 # @oracular/react
 
+## 0.6.0
+
+### Minor Changes
+
+- [#113](https://github.com/Yuribenjamin/oracular/pull/113) [`99c44d1`](https://github.com/Yuribenjamin/oracular/commit/99c44d136f728090ee10ed3497bea24b8610e760) Thanks [@Yuribenjamin](https://github.com/Yuribenjamin)! - **`onError` is called once for a run of failures, not once per attempt.** The store retries a failed read at the next save, and a storage that is blocked or full fails again every time. A custom `onError` was called on each of those attempts: in a trial in a production portal, one call per user action for as long as the browser's storage stayed unavailable, which is one error report per click for an app that sends `onError` to its error tracker. `'load'`, `'save'` and `'clear'` are now each reported at their first failure and again only after that phase has worked once. `'parse'` is unchanged: once per stored content that cannot be parsed. The built-in development warning follows the same rule; it used to fire once per phase for the life of the store.
+  
+  **What to do.** Nothing if `onError` logs or reports. An app that counted the calls to measure how often storage fails now counts runs of failures; `store.getStatus()` still says `'failed'` for as long as a read keeps failing.
+
+### Patch Changes
+
+- [#111](https://github.com/Yuribenjamin/oracular/pull/111) [`d9c460b`](https://github.com/Yuribenjamin/oracular/commit/d9c460b1f3b8b256c6097a402977dfac6ab392c1) Thanks [@Yuribenjamin](https://github.com/Yuribenjamin)! - **`clear()` rejects when a subscriber throws, instead of throwing.** `store.clear()` returns a promise, and a subscriber that threw when the fresh state was announced made the call itself throw before any promise existed: `store.clear().catch(report)` never reached its handler, and the caller had nothing to wait on for the removal that was still under way. The error now rejects the returned promise, once the removal has settled, as it already did for `load()`. The key is removed and the state is fresh either way, and a storage failure is still reported through `onError(error, 'clear')` without rejecting. Inside an `async` function with `await` nothing changes.
+
+- [#116](https://github.com/Yuribenjamin/oracular/pull/116) [`cf93a9e`](https://github.com/Yuribenjamin/oracular/commit/cf93a9eaab11ed5935e5d5df7bd91fc215452738) Thanks [@Yuribenjamin](https://github.com/Yuribenjamin)! - **`useIntent` and `IntentProvider` no longer throw where `window` or `document` exists without events.** The lifecycle checked only that both names were defined before calling `addEventListener` on them. React Native as it is has no `document`, and mounted fine; with a polyfill that defines `document` as a plain object, the mount threw `TypeError: window.addEventListener is not a function`. Each of the two is now listened to only if it can be. The store still loads on mount and flushes on unmount, and on React Native `flushOnBackground` remains what saves when the app leaves the foreground.
+  
+  **What to do.** Nothing.
+
+- [#118](https://github.com/Yuribenjamin/oracular/pull/118) [`88c9306`](https://github.com/Yuribenjamin/oracular/commit/88c9306d3b6111e75c2a9aa0b3cbca6c3a247fd0) Thanks [@Yuribenjamin](https://github.com/Yuribenjamin)! - **React Native: one build, whatever the app writes.** The export maps of both packages gain a `react-native` condition that points at the CommonJS build. Metro chooses a build per statement: `import` took the ESM build and `require` the CommonJS one, so an app that used both bundled two copies of each package, and for `@oracular/react` two contexts, with a provider from one copy invisible to the hooks of the other. Seen in the Android export of a production app: one `require` next to the imports put four files in the bundle where there had been two. With the condition, Metro on iOS and Android, Jest's React Native environment and TypeScript under Expo's tsconfig all resolve the one build. Node and web bundlers do not assert the condition and resolve as before; so does a web target built by Metro.
+  
+  **What to do.** Nothing. On iOS and Android the bundle now holds the CommonJS build where it held the ESM one; both come from the same source.
+
+- [#110](https://github.com/Yuribenjamin/oracular/pull/110) [`e21974f`](https://github.com/Yuribenjamin/oracular/commit/e21974f80e01f163d62c796a4d298fcfeefb57e9) Thanks [@Yuribenjamin](https://github.com/Yuribenjamin)! - **`usePrediction` honours `outcomeCooldown`.** The hook takes `RevealOptions` and passed four of its five options on to `predict`. `outcomeCooldown`, in the core since 0.14.0, was dropped, so `usePrediction(store, intent, { outcomeCooldown: 0 })` still reported the outcome's cooldown in `suppressedUntil`, exactly as with no options. It is passed on now, and a test holds every option of `RevealOptions` against `predict`, so an option the core adds later cannot be missed the same way. The store's `reveal` and the functions `useIntent` returns always passed the options through whole.
+
 ## 0.6.0-rc.1
 
 ### Patch Changes
