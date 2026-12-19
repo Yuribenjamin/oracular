@@ -6,7 +6,14 @@ import {
   type RevealOptions,
   serialize,
 } from 'oracular';
-import { act, type ReactElement, version as reactVersion, StrictMode, useState } from 'react';
+import {
+  act,
+  type ReactElement,
+  version as reactVersion,
+  StrictMode,
+  useEffect,
+  useState,
+} from 'react';
 import { createRoot, hydrateRoot } from 'react-dom/client';
 import { renderToString } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -406,23 +413,53 @@ describe('useIntent', () => {
     expect(stores).toHaveLength(1); // the same store across renders and configs
   });
 
-  it('the functions it returns keep their identity across renders', () => {
+  it('the functions it returns keep their identity across renders and across changes to the state', () => {
     const store = createIntentStore(thin, { now: () => T });
-    const tracks: unknown[] = [];
+    const seen: unknown[][] = [];
     function Identity() {
-      const { track } = useIntent(store);
+      const { track, reveal, endEpisode, shouldReveal, predict, explain, evaluate } =
+        useIntent(store);
       const [, bump] = useState(0);
-      tracks.push(track);
+      seen.push([track, reveal, endEpisode, shouldReveal, predict, explain, evaluate]);
       return (
-        <button type="button" onClick={() => bump((n) => n + 1)}>
-          bump
-        </button>
+        <div>
+          <button type="button" onClick={() => bump((n) => n + 1)}>
+            bump
+          </button>
+          <button type="button" onClick={() => track('s')}>
+            view
+          </button>
+        </div>
       );
     }
     const view = mount(<Identity />);
     view.click('bump');
-    expect(tracks).toHaveLength(2);
-    expect(tracks[0]).toBe(tracks[1]);
+    view.click('view');
+    assertInvariants(store.getState());
+    expect(seen).toHaveLength(3);
+    expect(seen[1]).toStrictEqual(seen[0]);
+    expect(seen[2]).toStrictEqual(seen[0]);
+    for (const [i, fn] of (seen[0] ?? []).entries()) expect(seen[2]?.[i]).toBe(fn);
+  });
+
+  it('an effect that tracks and then checks shouldReveal, with both in its dependencies, runs once', async () => {
+    const store = createIntentStore(thin, { now: () => T });
+    let runs = 0;
+    function TrackOnMount() {
+      const { track, shouldReveal } = useIntent(store);
+      useEffect(() => {
+        runs++;
+        track('o');
+        shouldReveal('other');
+      }, [track, shouldReveal]);
+      return null;
+    }
+    const view = mount(<TrackOnMount />);
+    await view.settle();
+    assertInvariants(store.getState());
+    expect(view.errors).toStrictEqual([]);
+    expect(runs).toBe(1);
+    expect(store.getState().intents.other?.contributions.o).toBeDefined();
   });
 
   it('IntentProvider shares a store with useIntentContext, which throws without one', () => {
