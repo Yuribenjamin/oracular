@@ -58,10 +58,11 @@ const intentSchema = resolve(property(schema, 'intents').additionalProperties as
 const revealSchema = resolve(property(schema, 'reveal'));
 const learningSchema = resolve(property(schema, 'learning'));
 
-it('offers every lift formula accepted by the constructor', () => {
+it('offers the lift formula the constructor accepts, and none of the six removed in 0.19', () => {
   const selector = resolve(property(learningSchema, 'lift'));
   expect(selector.type).toBe('string');
   expect(selector.enum).toStrictEqual(LIFT_TYPES);
+  expect(selector.enum).toStrictEqual(['normalized-difference']);
   for (const lift of LIFT_TYPES) {
     expect(validateConfig(upgradeConfig({ learning: { lift } })).learning?.lift).toBe(lift);
   }

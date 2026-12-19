@@ -77,78 +77,24 @@ nEff      = (nWith × nWithout) / (nWith + nWithout)             0 if either sid
 effective = (k × w₀ + nEff × learned) / (k + nEff)              k = learning.priorEpisodes
 ```
 
-Both rates are shrunk toward the intent's own base rate by two pseudo-episodes, rather than toward 0.5 as Laplace smoothing would: a signal whose outcome rate equals the base rate learns nothing, whatever the sample sizes, and before the first outcome every rate is 0, so no weight moves. The formula shown is the default normalized difference. Learning options live under `config.learning`:
+Both rates are shrunk toward the intent's own base rate by two pseudo-episodes, rather than toward 0.5 as Laplace smoothing would: a signal whose outcome rate equals the base rate learns nothing, whatever the sample sizes, and before the first outcome every rate is 0, so no weight moves. The lift shown, the normalized difference, is the engine's one association measure. Learning options live under `config.learning`:
 
-- **`gain`** (default 2) caps the learned estimate for every lift option: `learned` lives in [−gain·|w₀|, gain·|w₀|]. The effective weight blends this estimate with your initial weight, so when `gain < 1` it can initially exceed the learned cap while it moves away from the prior.
+- **`gain`** (default 2) caps the learned estimate: `learned` lives in [−gain·|w₀|, gain·|w₀|]. The effective weight blends this estimate with your initial weight, so when `gain < 1` it can initially exceed the learned cap while it moves away from the prior.
 - **`priorEpisodes`** (default 10) is how much contrast it takes for the user's history to weigh as much as your initial weight. The signal's strength (`w₀`) and your confidence in it (`k`) are deliberately separate things.
 
-## Choosing a lift formula
+## Other lift formulas {#choosing-a-lift-formula}
 
-::: warning Deprecated
-Every value of `learning.lift` but the default, `'normalized-difference'`, is deprecated and is removed in 1.0. A sweep of all seven measures on the [clickstream case study](/guide/case-study-clickstream) found none that beats the default on either split, so there is no evidence to commit seven formulas to for 1.x. They keep working, unchanged, until 1.0; a config that sets one keeps loading, and the type checker marks the value. The option itself stays, so a measure can come back as a minor when a real integration shows it should.
-:::
+There is one formula, the normalized difference above. From 0.9 to 0.18, `learning.lift` also accepted `'absolute-difference'`, `'relative-lift'`, `'risk-ratio'`, `'log-lift'`, `'odds-ratio'` and `'association-rule'`. A sweep of all seven on the [clickstream case study](/guide/case-study-clickstream) found none that beats the normalized difference on either split, so 0.17 deprecated the six and 0.19 removed them. The option stays and accepts `'normalized-difference'`, so a measure can come back in a minor when an integration shows it should.
 
-`learning.lift` chooses an association measure. Each measure is converted to a signed evidence
-score in [−1, 1], where zero means no association. Leave it unset to keep the existing normalized
-difference exactly. Different choices change sensitivity to differences in outcome rates, while
-preserving the meaning of negative weights and the cap set by `gain`.
+For an app that set one of the six:
 
-Choose a formula when constructing the engine:
-
-```ts
-const state = createState({
-  intents,
-  learning: { lift: 'relative-lift' },
-});
-```
-
-`learning.lift` accepts these names. Here `q` is the outcome rate with the signal and `b` the
-outcome rate without it, both shrunk toward the base rate as above.
-
-| Name | Raw formula | Common use case |
-| --- | --- | --- |
-| `'absolute-difference'` | `q − b` | A/B testing, changes in conversion probability |
-| `'relative-lift'` | `(q − b) / b` | Marketing, percentage improvement |
-| `'risk-ratio'` | `q / b` | Epidemiology, comparing risks |
-| `'log-lift'` | `ln(q / b)` | Statistical modeling, additive scoring |
-| `'odds-ratio'` | `(q / (1 − q)) / (b / (1 − b))` | Logistic regression, medical research |
-| `'normalized-difference'` (default) | `(q − b) / (1 − b)` if `q ≥ b`, else `(q − b) / b` | Bounded adaptive weighting |
-| `'association-rule'` | `P(A,B) / (P(A) × P(B))` | Market baskets, recommendations |
-
-For association-rule lift, `A` means the signal occurred and `B` means the outcome occurred.
-The baseline is the overall outcome rate `P(B)`, shrunk toward the base rate like `q`, which
-leaves it at the base rate itself, and lift is `q / P(B)`. This differs from the risk ratio,
-which compares with episodes without the signal. For example, two successful signal episodes
-and three unsuccessful episodes without it give a base rate of 0.4, `q = (2 + 0.8) / 4 = 0.7`,
-`P(B) = 0.4`, and lift `1.75`.
-
-The raw measure is converted before it enters `learned = gain × |w₀| × score`:
-
-| Measure | Evidence score |
-| --- | --- |
-| Absolute and normalized difference | The raw value, already in [−1, 1] |
-| Risk ratio, odds ratio, association-rule lift | `(R − 1) / (R + 1)` |
-| Relative and log lift | `x / (1 + abs(x))` |
-
-Every score is neutral at zero, negative below the baseline, and bounded within [−1, 1]. A ratio
-of 1 therefore learns a weight of zero, a ratio of 3 gives a score of 0.5, and a ratio of 1/3
-gives −0.5. The transforms are monotone; they preserve direction but change scale. Relative lift
-is asymmetric: its raw minimum is −1, so its score approaches −0.5 for strong negative association,
-while its positive score can approach 1. Normalized and absolute difference keep their original
-arithmetic. Ratio/log inputs are clamped to `[Number.EPSILON, 1 − Number.EPSILON]`: tuning's
-Wilson interval endpoints can be exactly 0 or 1, even when the estimated rate is smoothed.
-The clamp keeps both raw metrics and evidence scores finite at these endpoints, and when large
-smoothed counts round to them.
-
-`oracular tune` uses the same score for declared and candidate signal weights and intervals.
-Its JSON report includes both `lift` (raw) and `score`; the text table adds a score column when
-they differ. Weights are `priorStrength × score`, rounded to two decimals, and interval endpoints
-stay within ±`priorStrength`. Existing learned counts remain usable. Evidence already accumulated
-with an older formula is retained until decay or an outcome reset; it is not replayed on load.
+- **The config.** `createState`, `validateConfig` and `deserialize` with a `config` throw a `TypeError` that names the value. Omit `learning.lift`.
+- **Stored states.** A state saved under one of the six keeps loading, with the config the app ships now or with none, and keeps every number it stored: the hit and miss counts do not depend on the measure. From the first read, a learned weight is the normalized difference of those counts, so `explain` shows other learned and effective weights than it did, and what a signal adds from then on follows them. Evidence already gathered under the old measure stays until it decays or an outcome resets it; it is not recomputed. The test suite keeps a state that 0.18.0 saved under each of the six and checks all of this on it.
+- **`oracular tune`.** The JSON report keeps both `lift` and `score`. They are now always the same number, and the text table has the one column.
 
 ## Learning needs contrast
 
-With the default lift, a signal is judged by comparing the sessions it appeared in with the sessions it did not appear in. Does the outcome happen more often when the signal is present than when it is absent? That is the only question the signal can answer, and both halves of it have to exist before the answer means anything.
+A signal is judged by comparing the sessions it appeared in with the sessions it did not appear in. Does the outcome happen more often when the signal is present than when it is absent? That is the only question the signal can answer, and both halves of it have to exist before the answer means anything.
 
 `nEff` is how much of both halves has been seen. It is the harmonic-mean-style count `(nWith × nWithout) / (nWith + nWithout)`: with 10 sessions on each side it is 5; with 1 on one side and 5 on the other it is 0.83; with 0 on either side it is 0. The blend then mixes your weight and the learned one in proportion to `k` against `nEff`, so:
 
@@ -156,11 +102,7 @@ With the default lift, a signal is judged by comparing the sessions it appeared 
 - A signal that has been **absent but never present** has nothing to learn from either; `learned` is 0 and `nEff` is 0.
 - A signal seen in one session and absent from five has a little contrast, and moves a little.
 
-Using the overall base rate (as association-rule lift does) judges a signal partly against its
-own sessions, so its baseline moves with its prevalence. The default compares two disjoint
-groups instead. Every formula keeps the same contrast blend: without both groups, the initial
-weight stands. Comparing against a fixed 50% would wrongly read every signal of a rare outcome
-as negative.
+The comparison is between two disjoint groups. Judging a signal against the overall base rate instead would judge it partly against its own sessions, so its baseline would move with its prevalence; comparing against a fixed 50% would wrongly read every signal of a rare outcome as negative.
 
 ## Worked example
 

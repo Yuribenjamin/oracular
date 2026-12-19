@@ -113,6 +113,10 @@ browsers, Node and React Native.
   `tests/fixtures/state/`) and checks that it migrates. The files are written by
   `node scripts/state-fixtures.mjs` from the real published tarballs, never by hand; after a
   release, add the new version to `VERSIONS` there and run it.
+- `tests/fixtures/removed-lift/` holds the same scenario as the 0.18.0 tarball saved it under each
+  of the six `learning.lift` values 0.19 removed (`node scripts/state-fixtures.mjs --removed-lift`).
+  `tests/lift.test.ts` checks that each still loads, with a config and without one. A value
+  removed from a config later gets the same: a state the last release wrote with it, and the test.
 - `tests/fixtures/replay/*.ndjson` are written by the recorder inside `tests/replay.test.ts` and
   compared with a 1e-12 tolerance on numbers, because V8 versions differ by an ulp in `Math`
   results. After a deliberate change to the recorder, `UPDATE_FIXTURES=1 npm test` rewrites them.

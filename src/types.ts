@@ -33,25 +33,15 @@ export interface RevealOptions {
 }
 
 /**
- * The association measure converted to a signed, bounded score when learning signal weights.
- * Every value but the default, `'normalized-difference'`, is deprecated: a sweep of all seven on
- * the clickstream case study found none that beats the default on either split, so the six are
- * removed in 1.0. They keep working, unchanged, until then; `learning.lift` itself stays.
+ * The association measure behind a learned weight. There is one, the normalized difference of the
+ * outcome rate with a signal from the rate without it. 0.9 to 0.18 accepted six more
+ * (`'absolute-difference'`, `'relative-lift'`, `'risk-ratio'`, `'log-lift'`, `'odds-ratio'` and
+ * `'association-rule'`); a sweep of all seven on the clickstream case study found none that beats
+ * this one on either split, and 0.19 removed them, two minors after 0.17 deprecated them. The type
+ * and `learning.lift` stay, so a measure an integration shows to be better can come back in a
+ * minor.
  */
-export type LiftType =
-  /** @deprecated Removed in 1.0: use the default, `'normalized-difference'`. */
-  | 'absolute-difference'
-  /** @deprecated Removed in 1.0: use the default, `'normalized-difference'`. */
-  | 'relative-lift'
-  /** @deprecated Removed in 1.0: use the default, `'normalized-difference'`. */
-  | 'risk-ratio'
-  /** @deprecated Removed in 1.0: use the default, `'normalized-difference'`. */
-  | 'log-lift'
-  /** @deprecated Removed in 1.0: use the default, `'normalized-difference'`. */
-  | 'odds-ratio'
-  | 'normalized-difference'
-  /** @deprecated Removed in 1.0: use the default, `'normalized-difference'`. */
-  | 'association-rule';
+export type LiftType = 'normalized-difference';
 
 /**
  * How the engine learns from the user's own outcomes.
@@ -66,17 +56,15 @@ export type LiftType =
  */
 export interface LearningConfig {
   /**
-   * Optional association measure. Every choice is converted to a score in [−1, 1], neutral at
-   * zero, before learning: ratios use (R − 1)/(R + 1), relative/log lift use x/(1 + |x|), and
-   * absolute/normalized differences keep their scale. Omit to preserve the existing normalized
-   * difference exactly. 'association-rule' uses the overall outcome rate as its baseline; the
-   * others use episodes without the signal. Raw ratios are reporting metrics, never weights.
-   * Every value but the default is deprecated and removed in 1.0 (see {@link LiftType}).
+   * The association measure. `'normalized-difference'`, the default, is the only value. Naming one
+   * of the six that 0.9 to 0.18 accepted throws a `TypeError`: they were removed in 0.19 (see
+   * {@link LiftType}). A stored state whose config snapshot names one still loads, and learns by
+   * the default from then on.
    */
   lift?: LiftType;
   /** Half-life of learned hit/miss counts, in the same unit as `at`. Omit for no forgetting. */
   halfLife?: number;
-  /** Caps learned magnitude at `gain × |initial weight|` for every lift option. Default 2; at most 1e6. */
+  /** Caps learned magnitude at `gain × |initial weight|`. Default 2; at most 1e6. */
   gain?: number;
   /** Pseudo-count behind the developer's initial weight: how many observed episodes it takes to weigh as much as the prior. Default 10; at most 1e6. */
   priorEpisodes?: number;

@@ -38,13 +38,14 @@ export const INTENT_KEYS = [
 ] as const;
 export const REVEAL_KEYS = ['threshold', 'z', 'cooldown', 'outcomeCooldown', 'bound'] as const;
 export const LEARNING_KEYS = ['halfLife', 'gain', 'priorEpisodes', 'lift'] as const;
-export const LIFT_TYPES: readonly LiftType[] = [
+export const LIFT_TYPES: readonly LiftType[] = ['normalized-difference'];
+/** The measures 0.9 to 0.18 accepted beside the default, removed in 0.19. */
+export const REMOVED_LIFT_TYPES: readonly unknown[] = [
   'absolute-difference',
   'relative-lift',
   'risk-ratio',
   'log-lift',
   'odds-ratio',
-  'normalized-difference',
   'association-rule',
 ];
 const EXPLAIN_KEYS = ['nonZero', 'limit'] as const;
@@ -160,15 +161,26 @@ export function normalizeRevealOptions(value: unknown, path: string, strict = tr
   return out;
 }
 
-function normalizeLearning(value: unknown, path: string): LearningConfig {
+function normalizeLearning(value: unknown, path: string, strict: boolean): LearningConfig {
   const record = expectRecord(value, path);
   expectKeys(record, LEARNING_KEYS, path);
   const out: LearningConfig = {};
   if (record.lift !== undefined) {
-    if (!LIFT_TYPES.includes(record.lift as LiftType)) {
+    if (REMOVED_LIFT_TYPES.includes(record.lift)) {
+      // A config the app passes is told what happened. The snapshot inside a state that 0.9 to
+      // 0.18 saved may name one: read without a config it still loads, the key dropped, and the
+      // state learns by the default from then on.
+      if (strict) {
+        typeError(
+          `${path}.lift`,
+          `${JSON.stringify(record.lift)} was removed in 0.19: omit it, the default 'normalized-difference' is the only measure`,
+        );
+      }
+    } else if (!LIFT_TYPES.includes(record.lift as LiftType)) {
       typeError(`${path}.lift`, `must be one of: ${LIFT_TYPES.join(', ')}`);
+    } else {
+      out.lift = record.lift as LiftType;
     }
-    out.lift = record.lift as LiftType;
   }
   if (record.halfLife !== undefined)
     out.halfLife = expectPositive(record.halfLife, `${path}.halfLife`);
@@ -274,7 +286,7 @@ export function normalizeConfig(value: unknown, strict = true): EngineConfig {
     out.episodeTimeout = expectPositive(record.episodeTimeout, 'config.episodeTimeout');
   }
   if (record.learning !== undefined)
-    out.learning = normalizeLearning(record.learning, 'config.learning');
+    out.learning = normalizeLearning(record.learning, 'config.learning', strict);
   if (record.reveal !== undefined) {
     out.reveal = normalizeRevealOptions(record.reveal, 'config.reveal', strict);
   }
@@ -355,7 +367,6 @@ export function resolveReveal(
 }
 
 export interface ResolvedLearning {
-  lift: LiftType;
   /** null means learned counts never decay. */
   halfLife: number | null;
   gain: number;
@@ -364,7 +375,6 @@ export interface ResolvedLearning {
 
 export function resolveLearning(config: EngineConfig): ResolvedLearning {
   return {
-    lift: config.learning?.lift ?? 'normalized-difference',
     halfLife: config.learning?.halfLife ?? null,
     gain: config.learning?.gain ?? DEFAULT_GAIN,
     priorEpisodes: config.learning?.priorEpisodes ?? DEFAULT_PRIOR_EPISODES,

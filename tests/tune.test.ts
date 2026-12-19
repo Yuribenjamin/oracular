@@ -5,7 +5,6 @@ import {
   type EngineConfig,
   endEpisode,
   explain,
-  type LiftType,
   observe,
   type RecordMode,
   validateConfig,
@@ -25,7 +24,7 @@ import {
   wilson,
 } from '../cli/tune';
 import { formatTuneText } from '../cli/tune-report';
-import { LIFT_TYPES } from '../src/config';
+import { REMOVED_LIFT_TYPES } from '../src/config';
 import { DAY, deepFreeze, MINUTE } from './helpers';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -95,39 +94,43 @@ describe('tune, on a log small enough to count by hand', () => {
   // toward 0.4 by two pseudo-episodes: qWith = (2 + 0.8) / 5 = 0.56, qWithout = (0 + 0.8) / 4 = 0.2.
   const qWith = (2 + 2 * 0.4) / 5;
   const qWithout = (0 + 2 * 0.4) / 4;
-  const oddsRatio = qWith / (1 - qWith) / (qWithout / (1 - qWithout));
-  it.each<[LiftType, number, number]>([
-    ['absolute-difference', qWith - qWithout, qWith - qWithout],
-    ['relative-lift', (qWith - qWithout) / qWithout, 1.8 / 2.8],
-    ['risk-ratio', qWith / qWithout, 1.8 / 3.8],
-    ['log-lift', Math.log(qWith / qWithout), Math.log(2.8) / (1 + Math.log(2.8))],
-    ['odds-ratio', oddsRatio, (oddsRatio - 1) / (oddsRatio + 1)],
-    ['normalized-difference', (qWith - qWithout) / (1 - qWithout), 0.36 / 0.8],
-    ['association-rule', qWith / 0.4, 0.4 / 2.4],
-  ])('reports raw %s and fits its signed evidence score', (lift, expected, score) => {
-    const config = { ...buyConfig, learning: { lift } };
-    const selected = tune(handLog(), config, { halfLives: [1e15], allEvents: true });
-    const x = selected.intents[0]!.signals.find((s) => s.signal === 'x')!;
-    expect(x.lift).toBeCloseTo(expected, 12);
-    expect(x.score).toBeCloseTo(score, 12);
-    expect(x.weight).toBe(Math.round(2 * score * 100) / 100);
-    expect(Number.isFinite(x.low)).toBe(true);
-    expect(Number.isFinite(x.high)).toBe(true);
-    expect(selected.config.learning?.lift).toBe(lift);
-    expect(() => validateConfig(selected.config)).not.toThrow();
+  it('reports the normalized difference as lift, and the same number as score', () => {
+    for (const config of [
+      buyConfig,
+      { ...buyConfig, learning: { lift: 'normalized-difference' } },
+    ]) {
+      const selected = tune(handLog(), config as EngineConfig, { halfLives: [1e15] });
+      const x = selected.intents[0]!.signals.find((s) => s.signal === 'x')!;
+      expect(x.lift).toBeCloseTo((qWith - qWithout) / (1 - qWithout), 12);
+      expect(x.score).toBe(x.lift);
+      expect(x.weight).toBe(Math.round(2 * (0.36 / 0.8) * 100) / 100);
+      expect(Number.isFinite(x.low)).toBe(true);
+      expect(Number.isFinite(x.high)).toBe(true);
+      expect(selected.config.learning?.lift).toBe(config.learning?.lift);
+      expect(() => validateConfig(selected.config)).not.toThrow();
+    }
   });
 
-  it('scales a bounded score even at the maximum configured prior strength', () => {
+  it.each(REMOVED_LIFT_TYPES as string[])(
+    'refuses a config that names %s, removed in 0.19',
+    (lift) => {
+      const config = { ...buyConfig, learning: { lift } } as unknown as EngineConfig;
+      expect(() => tune(handLog(), config, { halfLives: [1e15] })).toThrow(TypeError);
+      expect(() => tune(handLog(), config, { halfLives: [1e15] })).toThrow(
+        'oracular: config.learning.lift',
+      );
+    },
+  );
+
+  it('keeps the weight and its interval within the maximum configured prior strength', () => {
     const config: EngineConfig = {
       ...buyConfig,
-      learning: { lift: 'odds-ratio' },
       intents: { buy: { ...buyConfig.intents.buy!, priorStrength: 1e6 } },
     };
     const selected = tune(handLog(), config, { halfLives: [1e15] });
     const x = selected.intents[0]!.signals.find((s) => s.signal === 'x')!;
-    expect(x.lift).toBeCloseTo(oddsRatio, 12);
-    expect(x.score).toBeCloseTo((oddsRatio - 1) / (oddsRatio + 1), 12);
-    expect(x.weight).toBe(671641.79);
+    expect(x.lift).toBeCloseTo(0.36 / 0.8, 12);
+    expect(x.weight).toBe(450000);
     expect(x.low).toBeGreaterThanOrEqual(-1e6);
     expect(x.high).toBeLessThanOrEqual(1e6);
     expect(() => validateConfig(selected.config)).not.toThrow();
@@ -276,7 +279,7 @@ describe('tune, on a log small enough to count by hand', () => {
   });
 });
 
-describe('tune preserves the evidence score contract', () => {
+describe('tune fits signed, bounded weights', () => {
   const entries: LogEntry[] = [];
   for (let i = 0; i < 20; i++) {
     const at = T + i * DAY;
@@ -290,58 +293,47 @@ describe('tune preserves the evidence score contract', () => {
     entries.push(end('balanced', at + 5));
   }
 
-  it.each(LIFT_TYPES)(
-    '%s drops neutral signals and fits bounded signed weights and intervals',
-    (lift) => {
-      const config: EngineConfig = {
-        ...buyConfig,
-        learning: { lift },
-        intents: {
-          buy: {
-            ...buyConfig.intents.buy!,
-            priorStrength: 10,
-            signals: { good: 3, bad: 3, neutral: 3 },
-          },
+  it('drops neutral signals and fits bounded signed weights and intervals', () => {
+    const config: EngineConfig = {
+      ...buyConfig,
+      intents: {
+        buy: {
+          ...buyConfig.intents.buy!,
+          priorStrength: 10,
+          signals: { good: 3, bad: 3, neutral: 3 },
         },
-      };
-      const report = tune(entries, config, { halfLives: [1e15], allEvents: true });
-      const fitted = report.intents[0]!;
-      const good = fitted.signals.find((s) => s.signal === 'good')!;
-      const bad = fitted.signals.find((s) => s.signal === 'bad')!;
-      const neutral = fitted.signals.find((s) => s.signal === 'neutral')!;
-      expect(neutral.score).toBe(0);
-      expect(neutral.weight).toBeNull();
-      expect(report.config.intents.buy!.signals).not.toHaveProperty('neutral');
-      expect(good.weight).toBeGreaterThan(0);
-      expect(bad.weight).toBeLessThan(0);
-      expect(fitted.candidates.find((s) => s.signal === 'candidate.good')!.weight).toBeGreaterThan(
-        0,
-      );
-      for (const signal of [...fitted.signals, ...fitted.candidates]) {
-        if (signal.score === null) {
-          // Seen in every counted episode: nothing to compare with, so no lift and no interval.
-          expect([signal.without, signal.lift, signal.low, signal.high]).toStrictEqual([
-            0,
-            null,
-            null,
-            null,
-          ]);
-          continue;
-        }
-        expect(signal.score).toBeGreaterThanOrEqual(-1);
-        expect(signal.score).toBeLessThanOrEqual(1);
-        expect(Math.abs(signal.weight ?? 0)).toBeLessThanOrEqual(10);
-        expect(signal.low).toBeGreaterThanOrEqual(-10);
-        expect(signal.high).toBeLessThanOrEqual(10);
-        expect(signal.low as number).toBeLessThanOrEqual(signal.high as number);
+      },
+    };
+    const report = tune(entries, config, { halfLives: [1e15], allEvents: true });
+    const fitted = report.intents[0]!;
+    const good = fitted.signals.find((s) => s.signal === 'good')!;
+    const bad = fitted.signals.find((s) => s.signal === 'bad')!;
+    const neutral = fitted.signals.find((s) => s.signal === 'neutral')!;
+    expect(neutral.lift).toBe(0);
+    expect(neutral.weight).toBeNull();
+    expect(report.config.intents.buy!.signals).not.toHaveProperty('neutral');
+    expect(good.weight).toBeGreaterThan(0);
+    expect(bad.weight).toBeLessThan(0);
+    expect(fitted.candidates.find((s) => s.signal === 'candidate.good')!.weight).toBeGreaterThan(0);
+    for (const signal of [...fitted.signals, ...fitted.candidates]) {
+      // The JSON report keeps both names for the one number.
+      expect(signal.score).toBe(signal.lift);
+      if (signal.lift === null) {
+        // Seen in every counted episode: nothing to compare with, so no lift and no interval.
+        expect([signal.without, signal.low, signal.high]).toStrictEqual([0, null, null]);
+        continue;
       }
-      expect(() => validateConfig(report.config)).not.toThrow();
-      if (lift === 'risk-ratio' || lift === 'odds-ratio' || lift === 'association-rule') {
-        expect(neutral.lift).toBe(1);
-        expect(formatTuneText(report)).toContain('| score');
-      }
-    },
-  );
+      expect(signal.lift).toBeGreaterThanOrEqual(-1);
+      expect(signal.lift).toBeLessThanOrEqual(1);
+      expect(Math.abs(signal.weight ?? 0)).toBeLessThanOrEqual(10);
+      expect(signal.low).toBeGreaterThanOrEqual(-10);
+      expect(signal.high).toBeLessThanOrEqual(10);
+      expect(signal.low as number).toBeLessThanOrEqual(signal.high as number);
+    }
+    expect(() => validateConfig(report.config)).not.toThrow();
+    // One number, one column: the text report has no separate score column.
+    expect(formatTuneText(report)).not.toContain('| score');
+  });
 });
 
 // ---- a population with planted structure ----
@@ -686,30 +678,21 @@ describe('wilson', () => {
     expect(wilson(0, 5, 1.6449)[0]).toBe(0);
   });
 
-  it.each(['log-lift', 'odds-ratio'] as const)(
-    '%s keeps unseen-signal intervals finite at both exact Wilson endpoints',
-    (lift) => {
-      const config: EngineConfig = {
-        ...buyConfig,
-        learning: { lift },
-        intents: { buy: { ...buyConfig.intents.buy!, signals: { x: 3, unseen: 1 } } },
-      };
-      const fitted = tune(handLog(), config, { halfLives: [1e15] }).intents[0]!;
-      const unseen = fitted.signals.find((signal) => signal.signal === 'unseen')!;
-      // No observations: the point estimate is the base rate itself (2 of 5), and Wilson
-      // supplies [0, 1]. Without the endpoint clamp, log(0) and odds(1) become infinities, then
-      // scores are NaN.
-      expect(unseen.hits + unseen.misses).toBe(0);
-      expect(unseen.qWith).toBe(0.4);
-      expect(unseen.weight).toBeNull();
-      expect(Number.isFinite(unseen.low)).toBe(true);
-      expect(Number.isFinite(unseen.high)).toBe(true);
-      expect(unseen.low).toBeLessThan(0);
-      expect(unseen.high).toBeGreaterThan(0);
-      expect(unseen.low).toBeGreaterThanOrEqual(-fitted.priorStrength.value);
-      expect(unseen.high).toBeLessThanOrEqual(fitted.priorStrength.value);
-    },
-  );
+  it('an unseen signal gets the whole interval, finite at both exact Wilson endpoints', () => {
+    const config: EngineConfig = {
+      ...buyConfig,
+      intents: { buy: { ...buyConfig.intents.buy!, signals: { x: 3, unseen: 1 } } },
+    };
+    const fitted = tune(handLog(), config, { halfLives: [1e15] }).intents[0]!;
+    const unseen = fitted.signals.find((signal) => signal.signal === 'unseen')!;
+    // No observations: the point estimate is the base rate itself (2 of 5), and Wilson supplies
+    // [0, 1], where the normalized difference is exactly −1 and +1.
+    expect(unseen.hits + unseen.misses).toBe(0);
+    expect(unseen.qWith).toBe(0.4);
+    expect(unseen.weight).toBeNull();
+    expect(unseen.low).toBe(-fitted.priorStrength.value);
+    expect(unseen.high).toBe(fitted.priorStrength.value);
+  });
 });
 
 describe('DEFAULT_PRIOR_EPISODES', () => {

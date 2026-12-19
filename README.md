@@ -202,15 +202,9 @@ nEff     = (nWith × nWithout) / (nWith + nWithout)            0 if either side 
 effective = (k × w₀ + nEff × learned) / (k + nEff)            k = priorEpisodes
 ```
 
-`w₀` is your initial weight, `gain` (default 2) caps the learned magnitude at `gain × |w₀|` for every lift option, and `priorEpisodes` (default 10) is how much contrast it takes for the user's own history to count as much as your guess. A signal's strength and your confidence in it are separate knobs. A signal is judged against the sessions in which it did *not* appear, so for an outcome that happens in 3% of sessions, a signal followed by it 30% of the time is strong evidence, not weak. And learning needs contrast: a signal that has never been absent has no counterfactual, so its weight stands until there are sessions without it. Nothing drifts after a single outcome.
+`w₀` is your initial weight, `gain` (default 2) caps the learned magnitude at `gain × |w₀|`, and `priorEpisodes` (default 10) is how much contrast it takes for the user's own history to count as much as your guess. A signal's strength and your confidence in it are separate knobs. A signal is judged against the sessions in which it did *not* appear, so for an outcome that happens in 3% of sessions, a signal followed by it 30% of the time is strong evidence, not weak. And learning needs contrast: a signal that has never been absent has no counterfactual, so its weight stands until there are sessions without it. Nothing drifts after a single outcome.
 
-The formula above is the default **normalized difference**. `learning.lift` can name another
-association measure (`'relative-lift'`, `'risk-ratio'`, `'log-lift'`, `'odds-ratio'`,
-`'absolute-difference'`, `'association-rule'`), each converted to a signed evidence score in
-[−1, 1] with independence at zero, as [Episodes & learning](https://yuribenjamin.github.io/oracular/guide/concepts/episodes-and-learning#choosing-a-lift-formula)
-lists. **Those six are deprecated and removed in 1.0:** a sweep of all seven on the clickstream
-case study found none that beats the default on either split. They keep working until then; omit
-`learning.lift`, or set the default, and nothing changes.
+The lift above, the **normalized difference**, is the only association measure. From 0.9 to 0.18, `learning.lift` also accepted `'absolute-difference'`, `'relative-lift'`, `'risk-ratio'`, `'log-lift'`, `'odds-ratio'` and `'association-rule'`; a sweep of all seven on the clickstream case study found none that beats this one on either split, and 0.19 removed the six. A config that names one throws a `TypeError`: omit `learning.lift`. A stored state whose config named one still loads, and learns by the normalized difference from then on; [Episodes & learning](https://yuribenjamin.github.io/oracular/guide/concepts/episodes-and-learning#choosing-a-lift-formula) says what that changes.
 
 Learned counts never decay unless you set `learning.halfLife`.
 
@@ -282,7 +276,7 @@ interface EngineConfig {
   learning?: {
     halfLife?: number;       // forgetting of learned counts; off if omitted
     gain?: number;           // learned weight multiplier; default 2, at most 1e6
-    lift?: LiftType;         // default 'normalized-difference'; see Episodes & learning
+    lift?: LiftType;         // 'normalized-difference', the only value; see Episodes & learning
     priorEpisodes?: number;  // pseudo-count behind your weights; default 10, at most 1e6
   };
   reveal?: RevealOptions;    // defaults for every intent
