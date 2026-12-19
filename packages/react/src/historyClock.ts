@@ -1,10 +1,24 @@
 import type { EngineState } from 'oracular';
 
-export type ClockStatus = 'steady' | 'held' | 'custom';
+/**
+ * Which clock a store runs on. `'wall'`: the device clock, the default. `'custom'`: `now` was
+ * supplied. `'steady'` and `'held'` belong to `clock: 'history'`: `'steady'` is the monotonic
+ * timer anchored to the device clock (the resume gap was accepted, or nothing was stored);
+ * `'held'` is the same timer continuing from the saved history, after a resume gap that was
+ * refused or a timer that is missing or failed.
+ */
+export type ClockStatus = 'wall' | 'steady' | 'held' | 'custom';
 
-export interface HistoryClock {
+export interface ClockOptions {
+  now?: () => number;
+  clock?: 'wall' | 'history';
+  monotonicNow?: () => number;
+  maxResumeGap?: number;
+}
+
+export interface StoreClock {
   now(): number;
-  /** Capture elapsed time now; resolve it against restored history when the operation replays. */
+  /** Capture the time now; under the history clock, resolve it against restored history when the operation replays. */
   capture(): () => number;
   restore(state: EngineState): void;
   status(): ClockStatus;
@@ -25,27 +39,43 @@ function latest(state: EngineState): number | null {
   return at;
 }
 
-export function historyClock(
-  custom: (() => number) | undefined,
-  monotonic: (() => number) | undefined,
-  maxResumeGap: number,
-): HistoryClock {
+/**
+ * The store's clock. `now`, when given, is the clock. Otherwise the device clock, read at each
+ * call, unless `clock: 'history'` asks for the monotonic timer anchored to saved history.
+ */
+export function storeClock(opts: ClockOptions): StoreClock {
+  const history = opts.clock === 'history';
+  if (opts.clock !== undefined && opts.clock !== 'wall' && !history) {
+    throw new TypeError("@oracular/react: clock must be 'wall' or 'history'");
+  }
+  if (!history && (opts.monotonicNow !== undefined || opts.maxResumeGap !== undefined)) {
+    // Options of the history clock: without it they would be ignored, and a store that was set
+    // up for that clock would run on the other one without a word.
+    throw new TypeError(
+      "@oracular/react: monotonicNow and maxResumeGap belong to clock: 'history'; pass it with them",
+    );
+  }
+  const maxResumeGap = opts.maxResumeGap ?? 30 * 864e5;
   if (!Number.isFinite(maxResumeGap) || maxResumeGap < 0) {
     throw new RangeError('@oracular/react: maxResumeGap must be a finite nonnegative duration');
   }
-  if (custom !== undefined) {
+  const custom = opts.now;
+  if (custom !== undefined || !history) {
+    // Read at each call, so a clock replaced after the store was created (a test's) is followed.
+    const read = custom ?? (() => Date.now());
+    const fixed: ClockStatus = custom === undefined ? 'wall' : 'custom';
     return {
-      now: custom,
+      now: read,
       capture: () => {
-        const at = custom();
+        const at = read();
         return () => at;
       },
       restore: () => {},
-      status: () => 'custom',
+      status: () => fixed,
     };
   }
   const wall = Date.now();
-  const timer = monotonic ?? globalThis.performance?.now.bind(globalThis.performance);
+  const timer = opts.monotonicNow ?? globalThis.performance?.now.bind(globalThis.performance);
   const read = (): number => {
     try {
       return timer?.() ?? Number.NaN;

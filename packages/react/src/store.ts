@@ -15,7 +15,7 @@ import {
   shouldReveal,
 } from 'oracular';
 import { DEV } from './env';
-import { type ClockStatus, historyClock } from './historyClock';
+import { type ClockStatus, storeClock } from './historyClock';
 import type { PersistAdapter } from './persist';
 
 /** Which step of persistence failed: the read, the parse of what was read, a write, or a clear. */
@@ -34,17 +34,39 @@ export type StoreStatus = 'memory' | 'idle' | 'loading' | 'loaded' | 'failed' | 
 export interface IntentStoreOptions {
   /** Where the state is loaded from and saved to. Without it the store lives in memory. */
   persist?: PersistAdapter;
-  /** Explicit trusted clock override. Otherwise history is advanced by a monotonic timer. */
+  /**
+   * The clock that stamps events and reads. Default `Date.now`, read at each call; inject one in
+   * tests. When given it is the clock, whatever `clock` says.
+   */
   now?: () => number;
-  /** Monotonic timer in milliseconds. Default performance.now. Useful for native platforms and tests. */
+  /**
+   * Which clock runs when `now` is not given. `'wall'`, the default: the device clock.
+   * `'history'`: a monotonic timer anchored to the saved history, which a change of the device
+   * date during a run does not move. On restore it accepts the absence the device clock shows
+   * only inside `maxResumeGap` and otherwise holds at the saved history; a hold outlasts the
+   * launch, because history then advances only by the time the app is open. See
+   * {@link IntentStore.getClockStatus}.
+   */
+  clock?: 'wall' | 'history';
+  /**
+   * With `clock: 'history'`: the monotonic timer, in milliseconds. Default `performance.now`,
+   * which does not advance during device sleep on every platform. A `TypeError` without
+   * `clock: 'history'`.
+   */
   monotonicNow?: () => number;
-  /** Largest device-clock gap accepted on restore, in milliseconds. Default 30 days.
-   * Negative or larger gaps are ignored; time continues from saved history. */
+  /**
+   * With `clock: 'history'`: the largest device-clock gap accepted on restore, in milliseconds.
+   * Default 30 days. A negative or larger gap is refused and time continues from the saved
+   * history. A `TypeError` without `clock: 'history'`.
+   */
   maxResumeGap?: number;
   /** How long after a change the save runs, so a burst of events writes once. Default 250 ms. */
   saveDelay?: number;
-  /** Settle restored episodes and attribution at now() during load. Default false.
-   * Changes use the normal debounced save; load does not wait for that write. */
+  /**
+   * Settle restored episodes and attribution at `now()` during load. Default false. It trusts the
+   * clock it is given, and is skipped while a history clock is held. Changes use the normal
+   * debounced save; load does not wait for that write.
+   */
   settleOnLoad?: boolean;
   /**
    * Called when a read, the parse of what was read, a write or a clear fails; the store keeps
@@ -79,8 +101,13 @@ export interface IntentStore {
   getInitialState(): EngineState;
   /** Where the store stands with its adapter; see {@link StoreStatus}. */
   getStatus(): StoreStatus;
-  /** 'held': a suspicious resume gap or unavailable timer; startup settlement was skipped.
-   * 'steady': monotonic time with an estimated resume gap. 'custom': opts.now was supplied. */
+  /**
+   * Which clock the store runs on. `'wall'`: the device clock, the default. `'custom'`: `now` was
+   * supplied. With `clock: 'history'`, `'steady'`: the monotonic timer, anchored to the device
+   * clock (the resume gap was accepted, or nothing was stored); `'held'`: the gap was refused or
+   * the timer is missing or failed, time continues from the saved history, and startup
+   * settlement was skipped.
+   */
   getClockStatus(): ClockStatus;
   /** Calls `listener` after every change; returns the unsubscribe function. */
   subscribe(listener: () => void): () => void;
@@ -163,7 +190,7 @@ export function createIntentStore(
   opts: IntentStoreOptions = {},
 ): IntentStore {
   const persist = opts.persist;
-  const clock = historyClock(opts.now, opts.monotonicNow, opts.maxResumeGap ?? 30 * 864e5);
+  const clock = storeClock(opts);
   const now = clock.now;
   const saveDelay = opts.saveDelay ?? 250;
   const onError = opts.onError ?? warnOnce();
