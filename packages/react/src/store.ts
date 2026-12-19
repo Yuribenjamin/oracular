@@ -89,9 +89,10 @@ export interface IntentStore {
   /** `observe` with the event stamped by the store's clock. */
   track(name: string, props?: Record<string, unknown>): EngineState;
   /**
-   * `observe` with an event you stamped yourself. Its `name`, `at` and `props` are copied when the
-   * call is accepted, so a replay onto the loaded state sees the event as it was, whatever the
-   * caller does with the object afterwards.
+   * `observe` with an event you stamped yourself. Its `name` and `at` are read when the call is
+   * accepted, so a replay onto the loaded state sees the event as it was, whatever the caller does
+   * with the object afterwards. `props`, which the engine checks and never reads, is kept as the
+   * object it was.
    */
   observe(event: IntentEvent): EngineState;
   /** `endEpisode` at `at`, default now. Call it on sign-out, never on a background switch. */
@@ -439,7 +440,8 @@ export function createIntentStore(
     },
     observe: (event) => {
       // Copied when accepted: the replay onto the loaded state must see the event as it was, not
-      // as the caller's object is by then. Anything but a plain object goes through as it is, so
+      // as the caller's object is by then. `props` goes along by reference: the engine checks its
+      // shape and reads nothing from it. Anything but a plain object goes through as it is, so
       // the engine's own TypeError names what is wrong with it.
       const copy: IntentEvent =
         event !== null && typeof event === 'object' && !Array.isArray(event)
