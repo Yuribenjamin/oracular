@@ -39,6 +39,7 @@ export const VERSIONS = [
   '0.15.0',
   '0.16.0',
   '0.17.0',
+  '0.18.0',
 ];
 
 const MINUTE = 60_000;
