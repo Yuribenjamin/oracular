@@ -99,6 +99,12 @@ browsers, Node and React Native.
   decay, the α/β invariant, serialize/deserialize identity and the reveal gate.
   `PROPERTY_SEED=<n> npm test` runs them with another seed; a failure prints the seed and the
   shrunk counterexample.
+- `tests/long-run.test.ts` takes one user through ten simulated years under one config: about
+  3,000 launches, each a save, a load and a settle, 13,000 events, a wrong device clock on about
+  one event in eighty, and absences of months. It checks what only shows with time: every
+  estimate stays in range, the stored state does not grow, restarts change nothing to the byte,
+  and two correctly stamped events put the engine's clock back on the device's.
+  `LONG_RUN_SEED=<n> npm test` runs another decade. It asserts nothing about speed.
 - `tests/helpers.ts` exports `assertInvariants(state)`. It checks, for every intent, that
   α = α₀ + Σ contributions.alpha and β = β₀ + Σ contributions.beta within 1e-9, that every
   number is finite and p is in [0, 1], that no undeclared signal or intent key exists anywhere
