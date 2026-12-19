@@ -1,4 +1,11 @@
-import { createState, observe, STATE_VERSION, serialize } from 'oracular';
+import {
+  createState,
+  deserialize,
+  type IntentEvent,
+  observe,
+  STATE_VERSION,
+  serialize,
+} from 'oracular';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { assertInvariants, DAY, HOUR, MINUTE, upgradeConfig } from '../../../tests/helpers';
 import { createIntentStore, type PersistAdapter, type PersistPhase } from '../src';
@@ -403,6 +410,32 @@ describe('createIntentStore', () => {
       d.resolveLoad();
       await loading;
       expect(store.getState().episode.lastEventAt).toBe(T);
+    });
+
+    it('an observed event is replayed as it was when accepted, whatever the caller does with the object afterwards', async () => {
+      const d = deferredAdapter(saved);
+      const store = createIntentStore(config, { persist: d.adapter, now: () => T });
+      const loading = store.load();
+      const event: IntentEvent = { name: 'limit.hit', at: T };
+      store.observe(event);
+      const expected = observe(deserialize(saved, { config }), { ...event });
+      event.name = 'export.clicked'; // the caller reuses its object before the read settles
+      event.at = T + MINUTE;
+      d.resolveLoad();
+      await loading;
+      const s = store.getState();
+      assertInvariants(s);
+      expect(s).toStrictEqual(expected);
+      expect(s.intents.upgrade?.contributions['export.clicked']).toBeUndefined();
+    });
+
+    it("observe still rejects anything but a plain event object with the engine's own TypeError", () => {
+      const store = createIntentStore(config, { now: () => T });
+      expect(() => store.observe(null as unknown as IntentEvent)).toThrow(TypeError);
+      expect(() =>
+        store.observe(Object.assign([], { name: 'limit.hit', at: T }) as unknown as IntentEvent),
+      ).toThrow(TypeError);
+      expect(() => store.observe({ name: '', at: T })).toThrow(TypeError);
     });
 
     it('a save with no load ever started reads first and merges the stored history', async () => {
