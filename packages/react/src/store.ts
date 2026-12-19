@@ -174,7 +174,9 @@ export interface IntentStore {
   /**
    * Starts over: a fresh state in memory, the stored one removed (an adapter without `remove` has
    * the fresh state written over it instead), and writes allowed again. For "forget me", a
-   * sign-out or an account switch; also the way out after a failed read.
+   * sign-out or an account switch; also the way out after a failed read. A storage failure is
+   * reported through `onError(error, 'clear')` and does not reject; a subscriber that throws when
+   * the fresh state is announced does, once the removal has settled.
    */
   clear(): Promise<void>;
   /**
@@ -536,8 +538,19 @@ export function createIntentStore(
       writing = done;
       result = done;
     }
-    notify();
-    return result;
+    // Announced once the removal has been handed over, so a subscriber that throws cannot skip
+    // it. Its error rejects the promise, as it does for `load`, once the removal has settled.
+    let failure: { error: unknown } | null = null;
+    try {
+      notify();
+    } catch (error) {
+      failure = { error };
+    }
+    if (failure === null) return result;
+    const { error } = failure;
+    return result.then(() => {
+      throw error;
+    });
   };
 
   const dispose = (): Promise<void> => {
