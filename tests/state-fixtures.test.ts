@@ -49,6 +49,7 @@ const WRITTEN_VERSION: Record<string, number> = {
   '1.0.0-rc.0': 4,
   '1.0.0-rc.1': 4,
   '1.0.0-rc.2': 4,
+  '1.0.0': 4,
 };
 
 /** The stored state exactly as the old version wrote it. */
