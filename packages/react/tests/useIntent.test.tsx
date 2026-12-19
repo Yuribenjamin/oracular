@@ -6,7 +6,7 @@ import {
   type RevealOptions,
   serialize,
 } from 'oracular';
-import { act, type ReactElement, StrictMode, useState } from 'react';
+import { act, type ReactElement, version as reactVersion, StrictMode, useState } from 'react';
 import { createRoot, hydrateRoot } from 'react-dom/client';
 import { renderToString } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -206,6 +206,85 @@ describe('useIntent', () => {
     view.unmount();
     expect(writes).toHaveLength(3);
     expect(writes[2]).toBe(serialize(store.getState()));
+  });
+
+  describe('where the page cannot be listened to', () => {
+    const restores: (() => void)[] = [];
+    afterEach(() => {
+      for (const restore of restores.splice(0)) restore();
+    });
+    /** Takes `addEventListener` and `removeEventListener` off `target`, as a polyfill's stub lacks them. */
+    const mute = (target: Window | Document) => {
+      for (const name of ['addEventListener', 'removeEventListener'] as const) {
+        const own = Object.getOwnPropertyDescriptor(target, name);
+        Object.defineProperty(target, name, {
+          configurable: true,
+          writable: true,
+          value: undefined,
+        });
+        restores.push(() => {
+          if (own === undefined) delete (target as unknown as Record<string, unknown>)[name];
+          else Object.defineProperty(target, name, own);
+        });
+      }
+    };
+
+    // react-dom 18's development build listens on `window` itself for every effect it runs, so
+    // it cannot render at all where `window` has no events: those two cases need React 19.
+    const cases: [string, boolean, boolean][] = [
+      ['window', true, false],
+      ['document', false, true],
+      ['window and document', true, true],
+    ];
+    it.each(cases.filter(([, noWindow]) => !noWindow || Number(reactVersion.split('.')[0]) >= 19))(
+      '%s without events: the hook and the provider mount, load, flush on what is left and on unmount',
+      async (_what, noWindow, noDocument) => {
+        // React registers its own document listener with the first root; let it, before muting.
+        mount(<span />).unmount();
+        if (noWindow) mute(window);
+        if (noDocument) mute(document);
+        expect(typeof window.addEventListener).toBe(noWindow ? 'undefined' : 'function');
+        expect(typeof document.addEventListener).toBe(noDocument ? 'undefined' : 'function');
+
+        const saved = serialize(observe(createState(thin), { name: 's', at: T - 2 * DAY }));
+        const { adapter, writes } = fakeAdapter(saved);
+        const store = createIntentStore(thin, { persist: adapter, now: () => T });
+        const view = mount(
+          <IntentProvider store={store}>
+            <Pricing store={store} />
+          </IntentProvider>,
+        );
+        await view.settle();
+        expect(view.errors).toStrictEqual([]);
+        expect(store.getStatus()).toBe('loaded');
+        expect(store.getState().intents.tip?.contributions.s).toBeDefined();
+        expect(writes).toHaveLength(0);
+
+        view.click('view');
+        assertInvariants(store.getState());
+        // The half that can still be listened to still flushes.
+        let expected = 0;
+        if (!noWindow) {
+          window.dispatchEvent(new Event('pagehide'));
+          expected++;
+        }
+        expect(writes).toHaveLength(expected);
+        view.click('view');
+        if (!noDocument) {
+          const hidden = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+          document.dispatchEvent(new Event('visibilitychange'));
+          hidden.mockRestore();
+          expected++;
+        }
+        expect(writes).toHaveLength(expected);
+
+        view.click('view');
+        view.unmount();
+        expect(view.errors).toStrictEqual([]);
+        expect(writes).toHaveLength(expected + 1);
+        expect(writes.at(-1)).toBe(serialize(store.getState()));
+      },
+    );
   });
 
   it('never ends an episode on those events', () => {
