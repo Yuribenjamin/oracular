@@ -644,6 +644,72 @@ describe('createIntentStore', () => {
       expect(store.getState().intents.upgrade?.contributions['pricing.viewed']).toBeDefined();
     });
 
+    it('a subscriber throwing when the fresh state is announced rejects clear, after the key is removed, and is not reported as a clear error', async () => {
+      const f = fakeAdapter(saved, true);
+      const r = recorder();
+      const store = createIntentStore(config, {
+        persist: f.adapter,
+        now: () => T,
+        onError: r.onError,
+      });
+      await store.load();
+      assertInvariants(store.track('limit.hit'));
+      store.subscribe(() => {
+        throw new Error('boom');
+      });
+      let cleared: Promise<void> | undefined;
+      expect(() => {
+        cleared = store.clear();
+      }).not.toThrow();
+      await expect(cleared).rejects.toThrow('boom');
+      expect(f.removes()).toBe(1);
+      expect(f.stored()).toBeNull();
+      expect(r.phases).toStrictEqual([]);
+      expect(store.getStatus()).toBe('loaded');
+      assertInvariants(store.getState());
+      expect(serialize(store.getState())).toBe(serialize(createState(config)));
+      // The store is usable again: the next event is saved onto the empty key.
+      expect(() => store.track('pricing.viewed')).toThrow('boom');
+      await vi.advanceTimersByTimeAsync(250);
+      expect(f.writes.at(-1)).toBe(serialize(store.getState()));
+    });
+
+    it('a subscriber throwing rejects clear only once a slow removal has settled', async () => {
+      let release: () => void = () => {};
+      let stored: string | null = saved;
+      const store = createIntentStore(config, {
+        persist: {
+          load: () => stored,
+          save: (json) => {
+            stored = json;
+          },
+          remove: () =>
+            new Promise<void>((resolve) => {
+              release = () => {
+                stored = null;
+                resolve();
+              };
+            }),
+        },
+        now: () => T,
+      });
+      await store.load();
+      store.subscribe(() => {
+        throw new Error('boom');
+      });
+      let settled = false;
+      const cleared = store.clear().catch((error: unknown) => {
+        settled = true;
+        throw error;
+      });
+      await microtasks();
+      expect(settled).toBe(false);
+      expect(stored).toBe(saved);
+      release();
+      await expect(cleared).rejects.toThrow('boom');
+      expect(stored).toBeNull();
+    });
+
     it('unsubscribing inside a listener takes effect from the next notification', () => {
       const store = createIntentStore(config, { now: () => T });
       const calls: string[] = [];
