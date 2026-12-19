@@ -95,7 +95,10 @@
   "overrides": {
     "@types/react": "^19.3.0",
     "vitepress": {
-      "vite": "^6.4.5"
+      "vite": "^6.4.6"
+    },
+    "typedoc": {
+      "minimatch": "^11.0.8"
     },
     "tsup": {
       "esbuild": "^0.28.2"
