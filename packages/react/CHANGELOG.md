@@ -1,5 +1,17 @@
 # @oracular/react
 
+## 0.6.0-rc.1
+
+### Patch Changes
+
+- [#116](https://github.com/Yuribenjamin/oracular/pull/116) [`cf93a9e`](https://github.com/Yuribenjamin/oracular/commit/cf93a9eaab11ed5935e5d5df7bd91fc215452738) Thanks [@Yuribenjamin](https://github.com/Yuribenjamin)! - **`useIntent` and `IntentProvider` no longer throw where `window` or `document` exists without events.** The lifecycle checked only that both names were defined before calling `addEventListener` on them. React Native as it is has no `document`, and mounted fine; with a polyfill that defines `document` as a plain object, the mount threw `TypeError: window.addEventListener is not a function`. Each of the two is now listened to only if it can be. The store still loads on mount and flushes on unmount, and on React Native `flushOnBackground` remains what saves when the app leaves the foreground.
+  
+  **What to do.** Nothing.
+
+- [#118](https://github.com/Yuribenjamin/oracular/pull/118) [`88c9306`](https://github.com/Yuribenjamin/oracular/commit/88c9306d3b6111e75c2a9aa0b3cbca6c3a247fd0) Thanks [@Yuribenjamin](https://github.com/Yuribenjamin)! - **React Native: one build, whatever the app writes.** The export maps of both packages gain a `react-native` condition that points at the CommonJS build. Metro chooses a build per statement: `import` took the ESM build and `require` the CommonJS one, so an app that used both bundled two copies of each package, and for `@oracular/react` two contexts, with a provider from one copy invisible to the hooks of the other. Seen in the Android export of a production app: one `require` next to the imports put four files in the bundle where there had been two. With the condition, Metro on iOS and Android, Jest's React Native environment and TypeScript under Expo's tsconfig all resolve the one build. Node and web bundlers do not assert the condition and resolve as before; so does a web target built by Metro.
+  
+  **What to do.** Nothing. On iOS and Android the bundle now holds the CommonJS build where it held the ESM one; both come from the same source.
+
 ## 0.6.0-rc.0
 
 ### Minor Changes
