@@ -58,6 +58,16 @@ Every criterion on the list is met or holding. Until 0.19 the list had one more:
 
 The [roadmap](/guide/roadmap) carries the same list with the reasoning behind each item.
 
+### The release candidate
+
+1.0 is published first as a release candidate, so that apps can run it before the number is final:
+
+```sh
+npm install oracular@rc
+```
+
+The first candidate, `1.0.0-rc.0`, is the code of 0.19.0 with nothing added or removed, under the rules of [From 1.0](#from-1-0). Between a candidate and 1.0.0 only fixes go in, each as the next candidate. `npm install oracular` keeps installing 0.19 until 1.0.0 is out. `@oracular/react` accepts the candidates from 0.5.1 on, and stays on its own 0.x version.
+
 ## Reference
 
 - [`STATE_VERSION`](/api/variables/STATE_VERSION), [`RECORD_VERSION`](/api/variables/RECORD_VERSION), [`deserialize`](/api/functions/deserialize), [Persistence & migration](/guide/persistence), [Changelog](/changelog).

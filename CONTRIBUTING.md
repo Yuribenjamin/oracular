@@ -230,6 +230,18 @@ until the maintainer merges it. The documentation site deploys from `main` on ev
 can describe behaviour that is not yet on npm; the API reference is generated from the same
 commit, so the two always agree with each other.
 
+**Release candidates.** While `.changeset/pre.json` says `"mode": "pre"`, the "chore: version
+packages" pull request versions every package that has a changeset as a prerelease
+(`1.0.0-rc.0`, then `rc.1`, and so on), and the publish goes to the npm tag named in that file
+(`rc`), not to `latest`. The mode covers the whole repository: a changeset for `@oracular/react`
+merged meanwhile is published as a prerelease of that package too. The changesets a candidate
+consumed move to `.changeset/pre/` and are written once more into the changelog of the final
+release. The same pull request rewrites the example app's `oracular` range from `*` to the exact
+candidate, because `*` does not match a prerelease and the example would otherwise leave the
+workspace copy for the one on npm. To finish, a pull request runs `npx changeset pre exit`; the
+next "chore: version packages" pull request then carries the plain version and publishes it to
+`latest`.
+
 No one runs `npm publish` by hand. If the registry answers 409 for the exact version being
 released (a publish still in its staging window), `scripts/release.mjs` verifies the version is
 live and treats it as success.
