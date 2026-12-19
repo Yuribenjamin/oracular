@@ -150,7 +150,9 @@ all three of:
 
 A change to the shape of the state bumps `STATE_VERSION` and ships its migration in
 `src/migrate.ts`, so that `deserialize` upgrades stored states without the app's help; the
-fixtures of every published version must keep loading.
+fixtures of every published version must keep loading. From 1.0 such a change is a **major**:
+`STATE_VERSION` stays 4 for all of 1.x, a minor adds no state field, and `tests/exports.test.ts`
+fails if the version moves without the major.
 
 ## Changesets
 
@@ -161,9 +163,13 @@ request changes behaviour, add a changeset and commit the generated file with yo
 npm run changeset
 ```
 
-Pick the bump, then write the entry for people who use the library. While the version is
-**0.x**, a change that could break an existing integration is a **minor** bump, and so is a new
-feature; fixes and changes nobody has to react to are **patch**. Pull requests without behaviour
+Pick the bump, then write the entry for people who use the library. `oracular` is at **1.x**: a
+new feature is a **minor** bump, fixes and changes nobody has to react to are **patch**, and a
+change that could break an existing integration, or that changes the shape of the state, is a
+**major**, which the stability page promises not to make within a major, so open an issue
+before writing one. `@oracular/react` is
+still **0.x**, where a change that could break an existing integration is a **minor** bump, and
+so is a new feature. Pull requests without behaviour
 changes (docs, CI, tests, refactors with identical output) need no changeset; the advisory
 "Changeset present" check on PRs will note the absence, and that is fine.
 
