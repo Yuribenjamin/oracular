@@ -50,10 +50,11 @@ The other direction is the rollback hazard: a release that cannot read a newer s
 | The stability policy, written down | this page |
 | Property-based tests for purity, monotone decay, the α/β invariant, serialize/deserialize identity, and `shouldReveal ⇒ lower ≥ threshold` | done: [tests/property.test.ts](https://github.com/Yuribenjamin/oracular/blob/main/tests/property.test.ts) |
 | A framework-free debug overlay showing `predict` and `explain` live | done: [Inspect](/guide/inspect) |
-| A public case study produced by `replay` on a production shadow log, and two production users referenced | open; a [reproducible one on a public clickstream](/guide/case-study-clickstream) exists |
 | The tolerant state reader: a release reads the next version, so states move both ways one step at a time | done in 0.7 |
 | A size ceiling for the core, meaning the whole `oracular` entry alone: under 9 kB minified and gzipped (8.3 kB today). Each release's budget is the shipped size plus about 10% and stops at this number, and from 1.0 the number is not raised within a major: a feature that does not fit waits for 2.0. The ceiling was 7 kB until 0.8, when the exact lower bound added 0.54 kB, and 7.9 kB until 0.12, when the clock rule and its state version added 0.37 kB; both times it was raised to the shipped size plus about 10%, each raise a line in the changelog, and 0.17 set the 1.0 number. Subpaths have their own rows in the budget file and their own ceilings, 1 kB for `oracular/presets` and 1.2 kB for `oracular/inspect`; adapters live in their own packages | holding |
 | Housekeeping green: pinned actions, CodeQL, Scorecard, publish only from CI | holding |
+
+Every criterion on the list is met or holding. Until 0.19 the list had one more: a public case study produced by `replay` on a production shadow log, with two production users referenced. It is no longer a condition of 1.0. 1.0 promises that the API and the state format hold still; a case study says what the predictions are worth in a product, and the first promise does not depend on the second. The case study is still wanted and sits on the roadmap after 1.0; a [reproducible one on a public clickstream](/guide/case-study-clickstream) exists today.
 
 The [roadmap](/guide/roadmap) carries the same list with the reasoning behind each item.
 
