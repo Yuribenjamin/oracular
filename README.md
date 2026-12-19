@@ -351,7 +351,7 @@ localStorage.setItem('oracular', serialize(state));
 const state = settleState(deserialize(saved, { config }), Date.now());
 ```
 
-`settleState` closes expired sessions, settles expired attribution windows, and decays evidence and learning before startup decisions. It keeps recent sessions open and records no event. Import it from `oracular` and supply a trusted time. The React store offers optional `settleOnLoad: true`, which settles at the store's clock (the device clock unless you supply `now`) and saves through the normal debounce. Under its opt-in history clock (`clock: 'history'`), suspicious device-clock gaps hold at saved history and skip startup settlement.
+`settleState` closes expired sessions, settles expired attribution windows, and decays evidence and learning before startup decisions. It keeps recent sessions open and records no event. Import it from `oracular` and supply a trusted time. The React store offers optional `settleOnLoad: true`, which settles at the store's clock (the device clock unless you supply `now`) and saves through the normal debounce. Under its deprecated history clock (`clock: 'history'`), suspicious device-clock gaps hold at saved history and skip startup settlement.
 
 The new config is validated and swapped in. Intents and signals you no longer declare are dropped (α and β are recomputed from what remains), newly declared intents start at their prior, and everything learned about signals that still exist is kept. The stored snapshot is then not read at all, so a state written by a newer release, with a config key or value this one does not know, still loads after a rollback; loading without a config runs the stored snapshot instead, and a key the library does not know is then an error.
 

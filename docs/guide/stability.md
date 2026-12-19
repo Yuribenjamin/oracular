@@ -21,7 +21,7 @@ oracular follows semantic versioning, read the way the 0.x convention reads it:
 
 - A **minor** (0.5 to 0.6) may change behaviour in a way an integration has to react to, add features, and change the state format. Every such change is in the changelog with what to do about it.
 - A **patch** fixes and never asks anything of you.
-- **Deprecation.** An export or option that is going away is marked `@deprecated` in its documentation and named in the changelog for at least one minor before it is removed. The library has no console, so there is no runtime warning; the type checker shows the mark. The rule has been used once: six values of `learning.lift` were deprecated in 0.17 and removed in 0.19, and a state saved under one of them still loads.
+- **Deprecation.** An export or option that is going away is marked `@deprecated` in its documentation and named in the changelog for at least one minor before it is removed. The library has no console, so there is no runtime warning; the type checker shows the mark. The rule has been used twice: six values of `learning.lift` were deprecated in 0.17 and removed in 0.19, and a state saved under one of them still loads; and in `@oracular/react`, the store's history clock (`clock`, `monotonicNow`, `maxResumeGap`) is deprecated since 0.5.
 
 ## From 1.0
 
