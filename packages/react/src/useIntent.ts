@@ -44,7 +44,10 @@ export interface UseIntent {
   predict(intent: string, opts?: RevealOptions): Prediction;
   explain(intent: string, opts?: ExplainOptions): SignalExplanation[];
   evaluate(intent: string, opts?: EvaluateOptions): Evaluation;
-  /** Ends the open episode now. For sign-out; not for a tab or app going to the background. */
+  /**
+   * Ends the open episode now. For a sign-out that keeps the state (one that forgets the user
+   * calls `store.clear()` instead); not for a tab or app going to the background.
+   */
   endEpisode(): void;
 }
 

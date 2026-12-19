@@ -89,7 +89,14 @@ The same three types are used everywhere in the library (`createState`, `observe
 
 ## One state per user
 
-Learning is per user. Give each account its own state and never share one across users or devices unless you want them to learn from each other. A signed-out visitor can have an anonymous state that you drop or merge on sign-in, as you see fit; the engine has no opinion. With `@oracular/react`, `store.clear()` drops the stored state and starts fresh, and `await store.dispose()` stops a store's writes before you wipe its storage yourself.
+Learning is per user. Give each account its own state and never share one across users or devices unless you want them to learn from each other. A signed-out visitor can have an anonymous state that you drop or merge on sign-in, as you see fit; the engine has no opinion.
+
+Where more than one person signs in on the same device, pick one of two ways and apply it everywhere a session ends:
+
+- **A key per user.** Store the state under a key that carries the user's id, such as `oracular:${userId}`, and open it at sign-in. At sign-out, end the episode, save, and stop writing; with `@oracular/react` that is `store.endEpisode()`, `await store.flush()` and `await store.dispose()`. The next person gets a key of their own, and this user finds their history when they come back.
+- **One key, discarded.** Keep one key and throw the state away when the user leaves; with `@oracular/react`, `await store.clear()`, which removes the key and starts fresh (to wipe the storage yourself, `await store.dispose()` first, so the store writes nothing after it). Nothing carries over from one sign-in to the next, the same user's included.
+
+"Everywhere a session ends" is more than the sign-out button: an expired session, a 401 that sends the user to the login page, a forced sign-out. With one key it matters most, because whatever is left under it is where the next person starts. It also holds per tab. Clearing in one tab does not stop another that is still open: that tab takes in the removal and starts from a fresh state, but it writes the key again at its next event, so it has to clear as well when its own session ends.
 
 One user can still have the app open more than once. In a browser every tab holds its own copy of the state and all of them save under one key, so a tab that writes what it holds writes over what the others recorded since it last read. The `@oracular/react` store handles this for `localStorageAdapter`: it reads the key before each write, applies its unsaved operations to what another tab wrote, and follows the `storage` event. In an integration of your own, do the same: before a write, read the key, and if it is not what you last read or wrote, `deserialize` it and `observe` the events you have not saved onto it.
 
