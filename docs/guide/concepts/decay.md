@@ -60,19 +60,28 @@ a session. It closes expired sessions, settles attribution windows, and decays e
 An `at` earlier than the current engine clock holds there; it does not confirm a backwards clock
 correction. Supply trusted time: settlement cannot tell a long absence from a bad future stamp.
 
-The React store's default clock uses a monotonic timer while running, anchored to saved history.
+The React store stamps with the device clock by default: `Date.now`, read at each call, with
+`getClockStatus() === 'wall'`. Time away counts as it passed, and the rule above is what meets a
+device clock that is adjusted: a step back is held and judged by the next event, and a single
+jump forward reads as an absence. `now` is an explicit override, a clock of your own.
+
+`clock: 'history'` is the store's opt-in alternative: a monotonic timer while running, anchored
+to saved history, which a change of the device date during a run does not move.
 On restoration, it estimates the absence from the device-clock sample taken at store creation.
 It accepts only a nonnegative gap up to `maxResumeGap` (30 days by default). Otherwise it anchors
 to the latest saved clock/evidence/learning/pending-close time and reports `getClockStatus() ===
 'held'`; the steady timer advances from there, ignoring the guessed absence. Queued store-stamped
 operations keep their elapsed spacing after reanchoring. This is a configurable heuristic, not
 a way to verify the real date: an incorrect clock within the bound is indistinguishable from a
-real absence, and real absences beyond it are held too. `now` is an explicit trusted override;
-`monotonicNow` supplies a platform timer. No internet request is made. A missing or invalid
-monotonic timer holds time; OS suspension follows the platform timer's behavior.
+real absence, and real absences beyond it are held too. A hold outlasts the launch: saved history
+then advances only by the time the app is open, so the gap does not come back under the bound,
+and for that user decay, cooldowns and `episodeTimeout` stop following the calendar on every
+later launch. `monotonicNow` supplies a platform timer. A missing or invalid monotonic timer
+holds time; OS suspension follows the platform timer's behavior, and `performance.now()` does
+not count sleep on every platform. Neither clock makes an internet request.
 
-React startup settlement is opt-in (`settleOnLoad: true`), skipped when the clock is held, and
-saved through the normal debounce. Loading alone does not force a write or wait for it.
+React startup settlement is opt-in (`settleOnLoad: true`), skipped when a history clock is held,
+and saved through the normal debounce. Loading alone does not force a write or wait for it.
 
 ## Learned data decays separately
 

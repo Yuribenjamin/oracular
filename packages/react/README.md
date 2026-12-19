@@ -31,19 +31,37 @@ On mount the hook loads the persisted state and flushes the pending save on `pag
 
 **Persistence rules.** The store never writes before the stored state has been read: a flush during the read waits for it, and anything tracked meanwhile is replayed onto the loaded state, stamped at the time it happened. A read that fails is reported through `onError(error, 'load')`, leaves the store working in memory, blocks writes so the stored history is never overwritten, and is retried by the next save, `flush()`, `load()` or return to the foreground. Stored data that cannot be parsed is reported once as `'parse'` and blocks writes the same way, but saves do not read it again, since the same bytes would fail the same way: `load()` reads again and reports only if the stored data changed, and `clear()` starts over, which is the usual handling: `onError: (error, phase) => { if (phase === 'parse') void store.clear(); }`. The other phases are `'save'` and `'clear'`. Without `onError`, a development build warns once per phase in the console. Saves are debounced (`saveDelay`, 250 ms), skipped when nothing changed, written at once when an episode closes, and run one at a time. `store.getStatus()` says where it stands.
 
-**History clock.** By default the store uses `performance.now()` for elapsed time while running, anchored to its saved history. Changes to the device date or timezone during that run do not affect it. At restoration it estimates the absence from the device clock sampled when the store was created. A nonnegative gap up to `maxResumeGap` (30 days in milliseconds by default) is accepted. A backwards, non-finite, or larger gap is ignored: time starts at the latest saved clock/evidence/learning/pending-close anchor, and the steady timer advances from there. While held, timestamps follow logical history time and can differ from the calendar. `store.getClockStatus()` returns `'steady'`, `'held'`, or `'custom'` when `now` was explicitly supplied.
+**Clock.** The store stamps events and reads with the device clock, `Date.now`, read at each call. Time away counts as it passed, whether the app was closed, in the background, or the device asleep: evidence decays, cooldowns end, and `episodeTimeout` closes a session across launches. The device clock is trusted as it is. A step backwards is absorbed by the engine's own clock rule (the stamp counts now and is held; a second one in a row confirms the correction); a single jump far forward cannot be told from a long absence. Pass `now` for a clock of your own: a server-synced time, or a test's. `store.getClockStatus()` returns `'wall'`, or `'custom'` when `now` was supplied.
 
-This limit is a heuristic: an incorrect device time inside the accepted range cannot be distinguished from a real absence. A real absence over the limit is also held; configure `maxResumeGap` for the app's expected return interval or supply a trusted `now` clock. `maxResumeGap: 0` rejects any positive absence. If a monotonic timer is unavailable or fails, time is held rather than falling back to device-clock changes. Native runtimes can supply `monotonicNow` in milliseconds. Time during OS suspension follows the platform timer; history alone cannot recover time while the process was stopped. No network request is made.
+Operations made while the stored state is loading are stamped at the time they were made. Caller-stamped `observe` events and explicit `endEpisode`/`markRevealed` times are left as supplied; use `store.now()` for timestamps that should share the store's clock.
 
-Store-stamped operations queued during loading keep their elapsed spacing when history adjusts the time base. Caller-stamped `observe` events and explicit `endEpisode`/`markRevealed` times are left as supplied; use `store.now()` for timestamps that should share the store's clock.
-
-**Startup settlement is optional.** Pass `settleOnLoad: true` to settle expired sessions and attribution and decay stored counts after queued operations are replayed. Changes are saved through the normal debounce, so `load()` does not wait for that write. A held clock skips settlement to avoid guessing the absence. Without the option, a load followed by a flush writes nothing if the restored state is unchanged. Normal prediction reads already calculate evidence decay; explicit settlement additionally updates the saved counters and episode view.
+**Startup settlement is optional.** Pass `settleOnLoad: true` to settle expired sessions and attribution and decay stored counts at `store.now()`, after queued operations are replayed. Changes are saved through the normal debounce, so `load()` does not wait for that write. Without the option, a load followed by a flush writes nothing if the restored state is unchanged. Normal prediction reads already calculate evidence decay; explicit settlement additionally updates the saved counters and episode view.
 
 ```ts
 const store = createIntentStore(config, {
   persist: asyncStorageAdapter('intent', AsyncStorage), // or localStorageAdapter / mmkvAdapter
   settleOnLoad: true,
-  maxResumeGap: 30 * 24 * 60 * 60 * 1000,
+});
+await store.load();
+```
+
+**History clock, opt-in.** `clock: 'history'` replaces the device clock with a monotonic timer (`performance.now()`, or `monotonicNow` in milliseconds on a native runtime) anchored to the saved history, so a change of the device date or timezone during a run does not move it. At restoration it estimates the absence from the device clock sampled when the store was created. A nonnegative gap up to `maxResumeGap` (30 days in milliseconds by default) is accepted, and `getClockStatus()` returns `'steady'`. A backwards, non-finite, or larger gap is refused: time starts at the latest saved clock/evidence/learning/pending-close anchor, the timer advances from there, startup settlement is skipped, and the status is `'held'`. Store-stamped operations queued during loading keep their elapsed spacing when history adjusts the time base.
+
+Its limits, before you choose it:
+
+- **A hold outlasts the launch.** Saved history then advances only by the time the app is open, so the gap to the device clock does not come back under the bound. A user who returns after more than `maxResumeGap` is held on every later launch: evidence does not decay, cooldowns do not end, and `episodeTimeout` does not close a session across launches. Set `maxResumeGap` to the longest absence the app should believe.
+- **A wrong date inside the bound is believed.** It cannot be told from a real absence. `maxResumeGap: 0` refuses any positive absence.
+- **Device sleep follows the platform timer.** `performance.now()` does not count sleep on every platform, so a tab left open overnight can see no time pass.
+- **No timer, no fallback.** If the monotonic timer is missing or fails, time is held rather than taken from the device clock.
+
+`monotonicNow` and `maxResumeGap` belong to this clock: without `clock: 'history'` they are a `TypeError`, not ignored. `now`, when given, is the clock whatever `clock` says. Neither clock makes a network request.
+
+```ts
+const store = createIntentStore(config, {
+  persist,
+  clock: 'history',
+  maxResumeGap: 90 * 24 * 60 * 60 * 1000,
+  settleOnLoad: true,
 });
 await store.load();
 // 'held' means no absence was applied; new events still advance with the steady timer.
