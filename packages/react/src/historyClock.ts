@@ -2,7 +2,8 @@ import type { EngineState } from 'oracular';
 
 /**
  * Which clock a store runs on. `'wall'`: the device clock, the default. `'custom'`: `now` was
- * supplied. `'steady'` and `'held'` belong to `clock: 'history'`: `'steady'` is the monotonic
+ * supplied. `'steady'` and `'held'` belong to `clock: 'history'`, which is deprecated, and go
+ * away with it: `'steady'` is the monotonic
  * timer anchored to the device clock (the resume gap was accepted, or nothing was stored);
  * `'held'` is the same timer continuing from the saved history, after a resume gap that was
  * refused or a timer that is missing or failed.

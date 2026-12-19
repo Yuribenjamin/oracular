@@ -38,7 +38,7 @@ app supplies it. Use a trusted time for explicit core settlement: the core does 
 or request time from the network. The `@oracular/react` store offers `settleOnLoad: true`, disabled
 by default. It settles after replay at the store's clock, the device clock unless you supply `now`,
 and saves changes through the normal debounce; `load()` does not wait for the write. Under the
-store's opt-in history clock (`clock: 'history'`), a backwards device-clock gap, or one over
+store's deprecated history clock (`clock: 'history'`), a backwards device-clock gap, or one over
 `maxResumeGap` (30 days by default), continues from saved history with no startup settlement.
 See the [Clocks guide](./concepts/decay#clocks).
 

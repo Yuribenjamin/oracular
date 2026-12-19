@@ -46,18 +46,25 @@ export interface IntentStoreOptions {
    * only inside `maxResumeGap` and otherwise holds at the saved history; a hold outlasts the
    * launch, because history then advances only by the time the app is open. See
    * {@link IntentStore.getClockStatus}.
+   *
+   * @deprecated The history clock goes away in a later minor, and this option with it: leave it
+   * out for the device clock, or pass `now` for a time source you trust more.
    */
   clock?: 'wall' | 'history';
   /**
    * With `clock: 'history'`: the monotonic timer, in milliseconds. Default `performance.now`,
    * which does not advance during device sleep on every platform. A `TypeError` without
    * `clock: 'history'`.
+   *
+   * @deprecated Goes away with the history clock; see `clock`.
    */
   monotonicNow?: () => number;
   /**
    * With `clock: 'history'`: the largest device-clock gap accepted on restore, in milliseconds.
    * Default 30 days. A negative or larger gap is refused and time continues from the saved
    * history. A `TypeError` without `clock: 'history'`.
+   *
+   * @deprecated Goes away with the history clock; see `clock`.
    */
   maxResumeGap?: number;
   /** How long after a change the save runs, so a burst of events writes once. Default 250 ms. */
@@ -109,7 +116,8 @@ export interface IntentStore {
    * supplied. With `clock: 'history'`, `'steady'`: the monotonic timer, anchored to the device
    * clock (the resume gap was accepted, or nothing was stored); `'held'`: the gap was refused or
    * the timer is missing or failed, time continues from the saved history, and startup
-   * settlement was skipped.
+   * settlement was skipped. The history clock is deprecated, and `'steady'` and `'held'` go
+   * away with it.
    */
   getClockStatus(): ClockStatus;
   /**

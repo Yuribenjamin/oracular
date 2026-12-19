@@ -65,7 +65,8 @@ The React store stamps with the device clock by default: `Date.now`, read at eac
 device clock that is adjusted: a step back is held and judged by the next event, and a single
 jump forward reads as an absence. `now` is an explicit override, a clock of your own.
 
-`clock: 'history'` is the store's opt-in alternative: a monotonic timer while running, anchored
+`clock: 'history'` is the store's other clock, deprecated since `@oracular/react` 0.5 and removed
+in a later minor: a monotonic timer while running, anchored
 to saved history, which a change of the device date during a run does not move.
 On restoration, it estimates the absence from the device-clock sample taken at store creation.
 It accepts only a nonnegative gap up to `maxResumeGap` (30 days by default). Otherwise it anchors
