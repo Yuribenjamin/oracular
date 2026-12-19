@@ -1,5 +1,5 @@
-// Checks a package as npm would publish it: packs it once, asserts the exact file list, then
-// runs publint (strict) and Are the Types Wrong against that same tarball.
+// Checks a package as npm would publish it: packs it once, asserts the exact file list and the
+// packed manifest, then runs publint (strict) and Are the Types Wrong against that same tarball.
 //
 // This runs inside `npm run check`, which itself runs inside `npm publish` (prepublishOnly). npm
 // passes its own flags to child processes as npm_config_* variables, so they are scrubbed from
@@ -65,8 +65,13 @@ function binOf(dir, pkg, name) {
 }
 
 /**
- * Packs the package at `dir`, asserts its tarball holds exactly `expectedFiles`, then runs publint
- * and attw on the tarball; `attw` holds extra arguments for attw (for example entrypoints to skip).
+ * Packs the package at `dir`, asserts its tarball holds exactly `expectedFiles` and the manifest
+ * described below, then runs publint and attw on the tarball; `attw` holds extra arguments for
+ * attw (for example entrypoints to skip).
+ *
+ * The packed manifest is the repository's without `workspaces`, and nothing else differs: Yarn 1
+ * warns on every install of a package that declares workspaces (see scripts/pack-manifest.mjs).
+ * The repository's own manifest is the same file after the pack as before it.
  */
 export function packCheck({ dir, expectedFiles, attw = [] }) {
   const run = (label, args) => {
@@ -75,8 +80,16 @@ export function packCheck({ dir, expectedFiles, attw = [] }) {
   };
 
   const out = mkdtempSync(join(tmpdir(), 'oracular-pack-check-'));
+  const manifestPath = join(dir, 'package.json');
+  const manifestBefore = readFileSync(manifestPath, 'utf8');
   try {
     execFileSync('npm', ['pack', '--pack-destination', out], { cwd: dir, env, stdio: 'ignore' });
+    if (readFileSync(manifestPath, 'utf8') !== manifestBefore) {
+      throw new Error(`pack-check: packing changed ${manifestPath} and did not put it back`);
+    }
+    if (existsSync(`${manifestPath}.orig`)) {
+      throw new Error(`pack-check: packing left ${manifestPath}.orig behind`);
+    }
     const tarball = readdirSync(out).find((f) => f.endsWith('.tgz'));
     if (tarball === undefined) throw new Error(`pack-check: npm pack wrote no tarball into ${out}`);
     const tgz = join(out, tarball);
@@ -94,6 +107,20 @@ export function packCheck({ dir, expectedFiles, attw = [] }) {
       );
     }
     console.log(`pack-check: ${tarball} holds exactly the ${files.length} expected files`);
+
+    const packed = JSON.parse(
+      execFileSync('tar', ['-xOzf', tgz, 'package/package.json'], { encoding: 'utf8' }),
+    );
+    if ('workspaces' in packed) {
+      throw new Error('pack-check: the packed package.json declares workspaces');
+    }
+    const { workspaces: _workspaces, ...expected } = JSON.parse(manifestBefore);
+    if (JSON.stringify(packed) !== JSON.stringify(expected)) {
+      throw new Error(
+        'pack-check: the packed package.json differs from the repository one by more than the workspaces field',
+      );
+    }
+    console.log('pack-check: the packed manifest is the repository one without workspaces');
 
     run('publint --strict', [binOf(dir, 'publint', 'publint'), 'run', tgz, '--strict']);
     run('attw', [
