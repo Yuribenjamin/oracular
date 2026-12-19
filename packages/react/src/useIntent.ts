@@ -60,33 +60,42 @@ function isStore(source: IntentStore | EngineConfig): source is IntentStore {
  * hidden, and on unmount; when the page comes back into view it takes in what other tabs wrote
  * to shared storage. Never ends an episode. Shared by `useIntent` and `IntentProvider`, and
  * safe to run more than once on one store: a load is shared, and a flush with nothing new writes
- * nothing.
+ * nothing. Where there is no page to listen to, it loads on mount and flushes on unmount.
  */
 function useStoreLifecycle(store: IntentStore): void {
   useEffect(() => {
     void store.load();
-    if (typeof window === 'undefined' || typeof document === 'undefined') {
-      return () => {
-        void store.flush();
-      };
-    }
     const flush = (): void => {
       void store.flush();
     };
+    // A page has both and can listen to both. React Native has no `document`, and its `window`
+    // is the global object, without events; a polyfill there may define either one as a plain
+    // object. Each is listened to only if it can be, and the unmount flushes whatever exists.
+    const page = listenable(typeof window === 'undefined' ? undefined : window);
+    const doc = listenable(typeof document === 'undefined' ? undefined : document);
     const hidden = (): void => {
-      if (document.visibilityState === 'hidden') flush();
+      if (doc?.visibilityState === 'hidden') flush();
       // Back in view: a no-op once loaded, except on storage shared with other tabs, where it
       // takes in what they wrote while this one could not hear them.
       else void store.load();
     };
-    window.addEventListener('pagehide', flush);
-    document.addEventListener('visibilitychange', hidden);
+    page?.addEventListener('pagehide', flush);
+    doc?.addEventListener('visibilitychange', hidden);
     return () => {
-      window.removeEventListener('pagehide', flush);
-      document.removeEventListener('visibilitychange', hidden);
+      page?.removeEventListener('pagehide', flush);
+      doc?.removeEventListener('visibilitychange', hidden);
       flush();
     };
   }, [store]);
+}
+
+/** `target` if events can be listened to on it; null when it is missing or a stub without them. */
+function listenable<T extends EventTarget>(target: T | undefined): T | null {
+  return target !== undefined &&
+    typeof target.addEventListener === 'function' &&
+    typeof target.removeEventListener === 'function'
+    ? target
+    : null;
 }
 
 /**
