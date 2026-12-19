@@ -21,7 +21,7 @@ oracular follows semantic versioning, read the way the 0.x convention reads it:
 
 - A **minor** (0.5 to 0.6) may change behaviour in a way an integration has to react to, add features, and change the state format. Every such change is in the changelog with what to do about it.
 - A **patch** fixes and never asks anything of you.
-- **Deprecation.** An export or option that is going away is marked `@deprecated` in its documentation and named in the changelog for at least one minor before it is removed. The library has no console, so there is no runtime warning; the type checker shows the mark.
+- **Deprecation.** An export or option that is going away is marked `@deprecated` in its documentation and named in the changelog for at least one minor before it is removed. The library has no console, so there is no runtime warning; the type checker shows the mark. The rule has been used once: six values of `learning.lift` were deprecated in 0.17 and removed in 0.19, and a state saved under one of them still loads.
 
 ## From 1.0
 
@@ -43,7 +43,7 @@ The other direction is the rollback hazard: a release that cannot read a newer s
 
 ## What 1.0 means, and what it still needs
 
-1.0 means the API and the state format are commitments under the rules above: a breaking change to either needs a major. It is not a schedule; it is this list being true. Status as of 0.17:
+1.0 means the API and the state format are commitments under the rules above: a breaking change to either needs a major. It is not a schedule; it is this list being true. Status as of 0.19:
 
 | criterion | status |
 | --- | --- |
@@ -52,7 +52,7 @@ The other direction is the rollback hazard: a release that cannot read a newer s
 | A framework-free debug overlay showing `predict` and `explain` live | done: [Inspect](/guide/inspect) |
 | A public case study produced by `replay` on a production shadow log, and two production users referenced | open; a [reproducible one on a public clickstream](/guide/case-study-clickstream) exists |
 | The tolerant state reader: a release reads the next version, so states move both ways one step at a time | done in 0.7 |
-| A size ceiling for the core, meaning the whole `oracular` entry alone: under 9 kB minified and gzipped (8.2 kB today). Each release's budget is the shipped size plus about 10% and stops at this number, and from 1.0 the number is not raised within a major: a feature that does not fit waits for 2.0. The ceiling was 7 kB until 0.8, when the exact lower bound added 0.54 kB, and 7.9 kB until 0.12, when the clock rule and its state version added 0.37 kB; both times it was raised to the shipped size plus about 10%, each raise a line in the changelog, and 0.17 set the 1.0 number. Subpaths have their own rows in the budget file and their own ceilings, 1 kB for `oracular/presets` and 1.2 kB for `oracular/inspect`; adapters live in their own packages | holding |
+| A size ceiling for the core, meaning the whole `oracular` entry alone: under 9 kB minified and gzipped (8.3 kB today). Each release's budget is the shipped size plus about 10% and stops at this number, and from 1.0 the number is not raised within a major: a feature that does not fit waits for 2.0. The ceiling was 7 kB until 0.8, when the exact lower bound added 0.54 kB, and 7.9 kB until 0.12, when the clock rule and its state version added 0.37 kB; both times it was raised to the shipped size plus about 10%, each raise a line in the changelog, and 0.17 set the 1.0 number. Subpaths have their own rows in the budget file and their own ceilings, 1 kB for `oracular/presets` and 1.2 kB for `oracular/inspect`; adapters live in their own packages | holding |
 | Housekeeping green: pinned actions, CodeQL, Scorecard, publish only from CI | holding |
 
 The [roadmap](/guide/roadmap) carries the same list with the reasoning behind each item.
