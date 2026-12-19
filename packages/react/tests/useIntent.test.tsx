@@ -9,6 +9,7 @@ import {
   flushOnBackground,
   IntentProvider,
   type IntentStore,
+  localStorageAdapter,
   useIntent,
   useIntentContext,
   useIntentSelector,
@@ -539,5 +540,83 @@ describe('flushOnBackground', () => {
     d.resolveLoad();
     await microtasks();
     expect(store.getStatus()).toBe('loaded');
+  });
+});
+
+describe('two tabs on one localStorage key', () => {
+  afterEach(() => {
+    localStorage.clear();
+  });
+
+  /**
+   * One tab: its own store on the shared key, its own mounted component. Both tabs render into
+   * one jsdom document here, so their elements share ids, and `text` reads by attribute: a
+   * `#id` lookup inside one container can answer with the other tab's element.
+   */
+  async function openTab() {
+    const store = createIntentStore(thin, {
+      persist: localStorageAdapter('tabs'),
+      now: () => T,
+    });
+    const view = mount(<Pricing store={store} />);
+    await view.settle();
+    const text = (id: string) => view.container.querySelector(`[id="${id}"]`)?.textContent ?? null;
+    return { store, view, text };
+  }
+
+  it('a nudge shown in one tab is not shown again by the other, with no storage event delivered', async () => {
+    const a = await openTab();
+    const b = await openTab();
+    a.view.click('view');
+    expect(a.text('offer')).toBe('offer');
+    expect(a.text('reveals')).toBe('1');
+    // The other tab's click reads the key before it decides.
+    b.view.click('view');
+    expect(b.text('offer')).toBeNull();
+    expect(b.text('reveals')).toBe('1');
+    // Both clicks are in the stored history: nothing was written over.
+    window.dispatchEvent(new Event('pagehide'));
+    const stored = localStorage.getItem('tabs');
+    expect(stored).toBe(serialize(b.store.getState()));
+    // Two clicks of weight 5, one from each tab.
+    expect(b.store.getState().intents.tip?.contributions.s?.alpha).toBeCloseTo(10, 6);
+    assertInvariants(b.store.getState());
+    a.view.unmount();
+    b.view.unmount();
+  });
+
+  it('follows the storage event while mounted, and stops when unmounted', async () => {
+    const a = await openTab();
+    const b = await openTab();
+    a.view.click('view');
+    expect(b.text('reveals')).toBe('0');
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: 'tabs', storageArea: localStorage }));
+    });
+    expect(b.text('reveals')).toBe('1');
+    expect(b.text('p')).toBe(a.text('p'));
+
+    b.view.unmount();
+    const before = b.store.getState();
+    a.store.track('s');
+    void a.store.flush();
+    window.dispatchEvent(new StorageEvent('storage', { key: 'tabs', storageArea: localStorage }));
+    expect(b.store.getState()).toBe(before);
+    a.view.unmount();
+  });
+
+  it('back in view, a tab shows what the others wrote while it could not hear them', async () => {
+    const a = await openTab();
+    const b = await openTab();
+    a.view.click('view');
+    expect(b.text('reveals')).toBe('0');
+    const visible = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    visible.mockRestore();
+    expect(b.text('reveals')).toBe('1');
+    a.view.unmount();
+    b.view.unmount();
   });
 });

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { asyncStorageAdapter, localStorageAdapter, mmkvAdapter } from '../src';
 
 describe('persistence adapters', () => {
@@ -21,6 +21,57 @@ describe('persistence adapters', () => {
     expect(localStorage.getItem('oracular')).toBe('x');
     expect(await global.load()).toBe('x');
     localStorage.removeItem('oracular');
+  });
+
+  it('localStorageAdapter.subscribe: the storage event for its key and its storage, until stopped', () => {
+    const changed = vi.fn();
+    const stop = localStorageAdapter('k').subscribe?.(changed);
+    const fire = (key: string | null, storageArea: Storage): void => {
+      window.dispatchEvent(new StorageEvent('storage', { key, storageArea }));
+    };
+    fire('k', localStorage);
+    expect(changed).toHaveBeenCalledTimes(1);
+    fire('another', localStorage);
+    fire('k', sessionStorage);
+    expect(changed).toHaveBeenCalledTimes(1);
+    // A null key: the whole storage was cleared.
+    fire(null, localStorage);
+    expect(changed).toHaveBeenCalledTimes(2);
+    stop?.();
+    fire('k', localStorage);
+    expect(changed).toHaveBeenCalledTimes(2);
+
+    const session = vi.fn();
+    const stopSession = localStorageAdapter('k', sessionStorage).subscribe?.(session);
+    fire('k', localStorage);
+    expect(session).not.toHaveBeenCalled();
+    fire('k', sessionStorage);
+    expect(session).toHaveBeenCalledTimes(1);
+    stopSession?.();
+  });
+
+  it('localStorageAdapter.subscribe does nothing where there are no events to listen to', () => {
+    const listen = globalThis.addEventListener;
+    Object.defineProperty(globalThis, 'addEventListener', { value: undefined, configurable: true });
+    try {
+      const changed = vi.fn();
+      const stop = localStorageAdapter('k').subscribe?.(changed);
+      expect(() => stop?.()).not.toThrow();
+      expect(changed).not.toHaveBeenCalled();
+    } finally {
+      Object.defineProperty(globalThis, 'addEventListener', {
+        value: listen,
+        configurable: true,
+        writable: true,
+      });
+    }
+  });
+
+  it('the React Native adapters have no subscribe: one runtime, nothing else writes the key', () => {
+    const asyncStorage = { getItem: async () => null, setItem: async () => {} };
+    const mmkv = { getString: () => undefined, set: () => {} };
+    expect(asyncStorageAdapter('k', asyncStorage).subscribe).toBeUndefined();
+    expect(mmkvAdapter('k', mmkv).subscribe).toBeUndefined();
   });
 
   it('localStorageAdapter without any storage fails on use, not on creation', () => {
