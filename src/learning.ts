@@ -1,5 +1,5 @@
 import type { ResolvedLearning } from './config';
-import { decayFactor, learningScore, lift, smoothRate } from './math';
+import { decayFactor, lift, smoothRate } from './math';
 import type { IntentConfig, IntentState, SignalRecord } from './types';
 import { getOwn, mapRecord } from './util';
 
@@ -36,7 +36,7 @@ export interface SignalWeights {
 
 /**
  * initial:   the developer's weight w0.
- * learned:   gain · |w0| · the signed, bounded score of the configured lift. qWith is the outcome
+ * learned:   gain · |w0| · lift(qWith, qWithout), in [−gain · |w0|, gain · |w0|]. qWith is the outcome
  *            rate where the signal was seen (hits / (hits + misses)) and qWithout the outcome rate
  *            of the intent's other episodes, both shrunk toward the intent's own base rate by two
  *            pseudo-episodes, so that a signal whose rate equals the base rate learns nothing
@@ -69,14 +69,8 @@ export function signalWeights(
   const base = totalEpisodes === 0 ? 0 : state.episodes.hits / totalEpisodes;
   const qWith = smoothRate(record.hits, nWith, base);
   const qWithout = smoothRate(outcomesWithout, nWithout, base);
-  // Nothing has been learned about a signal until it has been seen in a completed episode. The
-  // association-rule baseline is the pooled rate, shrunk the same way (so, the base rate itself).
-  const baseline =
-    learning.lift === 'association-rule'
-      ? smoothRate(record.hits + outcomesWithout, nWith + nWithout, base)
-      : qWithout;
-  const score = learningScore(lift(qWith, baseline, learning.lift), learning.lift);
-  const learned = nWith === 0 ? 0 : learning.gain * Math.abs(initial) * score;
+  // Nothing has been learned about a signal until it has been seen in a completed episode.
+  const learned = nWith === 0 ? 0 : learning.gain * Math.abs(initial) * lift(qWith, qWithout);
   // Learning needs contrast: weight the comparison by how much of both sides has been seen.
   const nEff = nWith + nWithout === 0 ? 0 : (nWith * nWithout) / (nWith + nWithout);
   const k = learning.priorEpisodes;

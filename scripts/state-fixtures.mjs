@@ -5,6 +5,11 @@
 //
 //   node scripts/state-fixtures.mjs                 # every version in VERSIONS
 //   node scripts/state-fixtures.mjs 0.2.1           # just one
+//   node scripts/state-fixtures.mjs --removed-lift  # tests/fixtures/removed-lift/<measure>.json
+//
+// The last form writes the same scenario under each association measure that `learning.lift`
+// accepted from 0.9.0 to 0.18.0, with the last release that accepted them: the states a device
+// may still hold now that 0.19.0 has removed the six.
 //
 // Needs the network (the registry); the test suite only reads the files it writes. The scenario
 // uses nothing newer than the 0.1.0 API: createState, observe, endEpisode, markRevealed, serialize.
@@ -41,6 +46,18 @@ export const VERSIONS = [
   '0.17.0',
 ];
 
+/** The values of `learning.lift` beside the default, accepted from 0.9.0 and removed in 0.19.0. */
+export const REMOVED_LIFTS = [
+  'absolute-difference',
+  'relative-lift',
+  'risk-ratio',
+  'log-lift',
+  'odds-ratio',
+  'association-rule',
+];
+/** The last release that accepted them. */
+export const LAST_WITH_REMOVED_LIFTS = '0.18.0';
+
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
@@ -72,9 +89,9 @@ export const fixtureConfig = {
 };
 
 /** The fixed scenario: three episodes, the last one still open, with repeats, outcomes and a reveal. */
-export function runScenario(api) {
+export function runScenario(api, config = fixtureConfig) {
   const { createState, observe, endEpisode, markRevealed, serialize } = api;
-  let s = createState(fixtureConfig);
+  let s = createState(config);
   const at = (t, name) => {
     s = observe(s, { name, at: t });
   };
@@ -111,7 +128,7 @@ export function runScenario(api) {
   return serialize(s);
 }
 
-async function fixtureFor(version) {
+async function fixtureFor(version, config = fixtureConfig) {
   const env = {};
   for (const [key, value] of Object.entries(process.env)) {
     if (!/^npm_config_/i.test(key) && !/^npm_package_/i.test(key)) env[key] = value;
@@ -128,19 +145,32 @@ async function fixtureFor(version) {
     const api = await import(pathToFileURL(join(dir, 'package', 'dist', 'index.js')).href);
     if (api.STATE_VERSION === undefined)
       throw new Error(`oracular@${version} has no STATE_VERSION`);
-    return runScenario(api);
+    return runScenario(api, config);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const out = fileURLToPath(new URL('../tests/fixtures/state/', import.meta.url));
-  mkdirSync(out, { recursive: true });
-  const versions = process.argv.slice(2).length > 0 ? process.argv.slice(2) : VERSIONS;
-  for (const version of versions) {
-    const json = await fixtureFor(version);
-    writeFileSync(join(out, `${version}.json`), json);
-    console.log(`wrote tests/fixtures/state/${version}.json (${json.length} bytes)`);
+  if (process.argv[2] === '--removed-lift') {
+    const out = fileURLToPath(new URL('../tests/fixtures/removed-lift/', import.meta.url));
+    mkdirSync(out, { recursive: true });
+    for (const lift of REMOVED_LIFTS) {
+      const json = await fixtureFor(LAST_WITH_REMOVED_LIFTS, {
+        ...fixtureConfig,
+        learning: { ...fixtureConfig.learning, lift },
+      });
+      writeFileSync(join(out, `${lift}.json`), json);
+      console.log(`wrote tests/fixtures/removed-lift/${lift}.json (${json.length} bytes)`);
+    }
+  } else {
+    const out = fileURLToPath(new URL('../tests/fixtures/state/', import.meta.url));
+    mkdirSync(out, { recursive: true });
+    const versions = process.argv.slice(2).length > 0 ? process.argv.slice(2) : VERSIONS;
+    for (const version of versions) {
+      const json = await fixtureFor(version);
+      writeFileSync(join(out, `${version}.json`), json);
+      console.log(`wrote tests/fixtures/state/${version}.json (${json.length} bytes)`);
+    }
   }
 }
