@@ -6,36 +6,74 @@
 // projects" on every install of an app that depends on oracular.
 //
 // `prepack` runs this with `strip`: the field is removed for the moment npm packs the directory,
-// and the file as it was is kept next to it. `postpack` runs it with `restore`, which puts that
-// file back byte for byte. A pack that dies between the two leaves the copy behind; the next
-// `strip` restores from it before it does anything else, so the repository heals on the next pack
-// and a stripped manifest is never taken for the original.
+// and the file as it was is kept next to it as package.json.orig. `postpack` runs it with
+// `restore`, which puts that file back byte for byte.
+//
+// npm does not run `postpack` when the pack fails, so a failed pack leaves the stripped manifest
+// and the copy behind. `node scripts/pack-manifest.mjs restore` puts the repository right, and
+// the next `strip` does the same before it does anything else. Either one only replaces the
+// manifest `strip` itself wrote: if package.json was edited in between, it stops and leaves both
+// files for a person to choose from.
+//
+// One pack at a time: two packs of the root overlapping in one checkout share the copy, and the
+// second could pack the field. Nothing here does that; the check, the publish rehearsal and the
+// publish run one after another.
 //
 // Nothing else is removed: scripts and devDependencies are inert in an installed package.
-import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const manifest = fileURLToPath(new URL('../package.json', import.meta.url));
 /** The manifest as it was before `strip`; it exists only while a pack is running. */
 export const BACKUP = `${manifest}.orig`;
 
-function restore() {
-  if (existsSync(BACKUP)) renameSync(BACKUP, manifest);
+/** The text npm packs: `original` without `workspaces`, or null when it declares none. */
+function withoutWorkspaces(original) {
+  const { workspaces, ...packed } = JSON.parse(original);
+  return workspaces === undefined ? null : `${JSON.stringify(packed, null, 2)}\n`;
 }
 
-function strip() {
+/** Writes through a temporary file, so a write that fails halfway leaves `path` as it was. */
+function writeWhole(path, text) {
+  const partial = `${path}.tmp`;
+  try {
+    writeFileSync(partial, text);
+    renameSync(partial, path);
+  } catch (error) {
+    rmSync(partial, { force: true });
+    throw error;
+  }
+}
+
+/** Puts the manifest back from the copy `strip` kept. Does nothing when there is no copy. */
+export function restore() {
+  if (!existsSync(BACKUP)) return;
+  if (readFileSync(manifest, 'utf8') !== withoutWorkspaces(readFileSync(BACKUP, 'utf8'))) {
+    throw new Error(
+      'package.json was edited after a pack that did not finish, and package.json.orig holds the manifest from before that pack. Keep the one you want as package.json, with its workspaces field, and delete the other.',
+    );
+  }
+  renameSync(BACKUP, manifest);
+}
+
+/** Keeps the manifest as package.json.orig and writes it without `workspaces`. */
+export function strip() {
   restore();
   const original = readFileSync(manifest, 'utf8');
-  const { workspaces, ...packed } = JSON.parse(original);
-  if (workspaces === undefined) return;
-  writeFileSync(BACKUP, original);
-  writeFileSync(manifest, `${JSON.stringify(packed, null, 2)}\n`);
+  const packed = withoutWorkspaces(original);
+  if (packed === null) return;
+  writeWhole(BACKUP, original);
+  writeWhole(manifest, packed);
 }
 
-const mode = process.argv[2];
-if (mode === 'strip') strip();
-else if (mode === 'restore') restore();
-else {
-  console.error('pack-manifest: expected "strip" or "restore"');
-  process.exit(1);
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const mode = process.argv[2];
+  try {
+    if (mode === 'strip') strip();
+    else if (mode === 'restore') restore();
+    else throw new Error('expected "strip" or "restore"');
+  } catch (error) {
+    console.error(`pack-manifest: ${error instanceof Error ? error.message : error}`);
+    process.exit(1);
+  }
 }

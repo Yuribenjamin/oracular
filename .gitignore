@@ -4,6 +4,8 @@ coverage/
 *.tgz
 # the root manifest as it was, kept by scripts/pack-manifest.mjs while npm packs
 package.json.orig
+package.json.tmp
+package.json.orig.tmp
 *.log
 .DS_Store
 

@@ -13,6 +13,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { restore as restoreManifest } from './pack-manifest.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 
@@ -81,9 +82,21 @@ export function packCheck({ dir, expectedFiles, attw = [] }) {
 
   const out = mkdtempSync(join(tmpdir(), 'oracular-pack-check-'));
   const manifestPath = join(dir, 'package.json');
-  const manifestBefore = readFileSync(manifestPath, 'utf8');
   try {
-    execFileSync('npm', ['pack', '--pack-destination', out], { cwd: dir, env, stdio: 'ignore' });
+    if (existsSync(`${manifestPath}.orig`)) {
+      throw new Error(
+        `pack-check: ${manifestPath}.orig is left from a pack that did not finish. Run \`node scripts/pack-manifest.mjs restore\` and check again.`,
+      );
+    }
+    const manifestBefore = readFileSync(manifestPath, 'utf8');
+    try {
+      execFileSync('npm', ['pack', '--pack-destination', out], { cwd: dir, env, stdio: 'ignore' });
+    } catch (error) {
+      // npm skips postpack when the pack fails: the manifest goes back before the failure is
+      // reported. Only the root has the hooks; elsewhere there is no copy and this does nothing.
+      restoreManifest();
+      throw error;
+    }
     if (readFileSync(manifestPath, 'utf8') !== manifestBefore) {
       throw new Error(`pack-check: packing changed ${manifestPath} and did not put it back`);
     }
