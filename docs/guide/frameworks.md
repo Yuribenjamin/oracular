@@ -200,7 +200,7 @@ With `@oracular/react` all three come built in: `createIntentStore(config, { per
 Two things to know when the app is more than one bundle target:
 
 - **A web target needs `localStorageAdapter`.** AsyncStorage on the web sits on `localStorage`, which every tab shares, but `asyncStorageAdapter` reads through a promise and so cannot be treated as shared: two tabs each write what they hold, and the last one wins. With three events tracked in one store and one in a second, the key ended up with one of the four. Pick the adapter by platform: `Platform.OS === 'web' ? localStorageAdapter('oracular') : asyncStorageAdapter('oracular', AsyncStorage)`.
-- **Use `import` throughout.** Metro, as React Native 0.81 and Expo SDK 54 set it up, resolves `import` to the ESM build and `require` to the CommonJS build, for both packages. An app that uses both gets two copies, and for `@oracular/react` that means two contexts: a provider from one copy is invisible to the hooks of the other. (Jest takes the CommonJS build, which is fine: it is the only copy there.)
+- **One build on iOS and Android.** Metro picks a build per statement, the ESM one for `import` and the CommonJS one for `require`, and an app that wrote both would bundle both: two copies, and for `@oracular/react` two contexts, a provider from one invisible to the hooks of the other. Since `oracular` 1.0.0 and `@oracular/react` 0.6.0 both packages carry a `react-native` export condition that sends every statement to the CommonJS build: for Metro on iOS and Android, for Jest's React Native environment and for TypeScript under Expo's tsconfig. A web target built by Metro does not assert that condition, so use `import` throughout there.
 
 The same loop by hand:
 

@@ -8,6 +8,8 @@ import { describe, expect, it } from 'vitest';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
 const dot = pkg.exports['.'] as Record<string, unknown>;
+/** The conditions of every code entry point, in the order the map lists them. */
+const CONDITIONS = ['react-native', 'import', 'require', 'default'];
 
 /**
  * The exports resolution algorithm as Node and bundlers implement it: walk the condition object's
@@ -27,18 +29,22 @@ function resolveConditions(target: unknown, conditions: readonly string[]): stri
 }
 
 describe('package.json exports', () => {
-  it('lists import, require, then default, with default as the CommonJS fallback', () => {
-    expect(Object.keys(dot)).toStrictEqual(['import', 'require', 'default']);
+  it('lists react-native, import, require, then default, with default as the CommonJS fallback', () => {
+    expect(Object.keys(dot)).toStrictEqual(CONDITIONS);
+    // First, so that it wins over import and require alike: one build for a React Native app.
+    expect(dot['react-native']).toStrictEqual(dot.require);
     expect(dot.import).toStrictEqual({ types: './dist/index.d.ts', default: './dist/index.js' });
     expect(dot.require).toStrictEqual({ types: './dist/index.d.cts', default: './dist/index.cjs' });
     expect(dot.default).toBe('./dist/index.cjs');
     // TypeScript requires "types" to come first inside each branch.
+    expect(Object.keys(dot['react-native'] as object)[0]).toBe('types');
     expect(Object.keys(dot.import as object)[0]).toBe('types');
     expect(Object.keys(dot.require as object)[0]).toBe('types');
     expect(pkg.exports['./package.json']).toBe('./package.json');
     // The presets subpath mirrors the main entry, condition for condition.
     const presets = pkg.exports['./presets'] as Record<string, unknown>;
-    expect(Object.keys(presets)).toStrictEqual(['import', 'require', 'default']);
+    expect(Object.keys(presets)).toStrictEqual(CONDITIONS);
+    expect(presets['react-native']).toStrictEqual(presets.require);
     expect(presets.import).toStrictEqual({
       types: './dist/presets.d.ts',
       default: './dist/presets.js',
@@ -50,7 +56,8 @@ describe('package.json exports', () => {
     expect(presets.default).toBe('./dist/presets.cjs');
     for (const sub of ['inspect'] as const) {
       const entry = pkg.exports[`./${sub}`] as Record<string, unknown>;
-      expect(Object.keys(entry)).toStrictEqual(['import', 'require', 'default']);
+      expect(Object.keys(entry)).toStrictEqual(CONDITIONS);
+      expect(entry['react-native']).toStrictEqual(entry.require);
       expect(entry.import).toStrictEqual({
         types: `./dist/${sub}.d.ts`,
         default: `./dist/${sub}.js`,
@@ -83,6 +90,23 @@ describe('package.json exports', () => {
     expect(resolveConditions(dot, [])).toBe('./dist/index.cjs'); // nothing but default
     expect(resolveConditions(dot, ['types', 'import'])).toBe('./dist/index.d.ts');
     expect(resolveConditions(dot, ['types', 'require'])).toBe('./dist/index.d.cts');
+  });
+
+  it('gives React Native one build, whichever statement asked', () => {
+    // Metro on iOS and Android asserts react-native, and import or require per statement.
+    expect(resolveConditions(dot, ['react-native', 'import'])).toBe('./dist/index.cjs');
+    expect(resolveConditions(dot, ['react-native', 'require'])).toBe('./dist/index.cjs');
+    // Jest's React Native environment.
+    expect(resolveConditions(dot, ['require', 'react-native'])).toBe('./dist/index.cjs');
+    // TypeScript under Expo's tsconfig (customConditions: react-native, bundler resolution).
+    expect(resolveConditions(dot, ['types', 'import', 'react-native'])).toBe('./dist/index.d.cts');
+    // A web target built by Metro asserts browser, not react-native: as any bundler.
+    expect(resolveConditions(dot, ['browser', 'import'])).toBe('./dist/index.js');
+    for (const sub of ['presets', 'inspect'] as const) {
+      const entry = pkg.exports[`./${sub}`];
+      expect(resolveConditions(entry, ['react-native', 'import'])).toBe(`./dist/${sub}.cjs`);
+      expect(resolveConditions(entry, ['react-native', 'require'])).toBe(`./dist/${sub}.cjs`);
+    }
   });
 
   it('is shipped with the same key order: npm pack does not reorder it', () => {
