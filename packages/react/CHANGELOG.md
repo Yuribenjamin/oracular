@@ -1,5 +1,27 @@
 # @oracular/react
 
+## 0.4.0
+
+### Minor Changes
+
+- [#97](https://github.com/Yuribenjamin/oracular/pull/97) [`38ffdfc`](https://github.com/Yuribenjamin/oracular/commit/38ffdfc052d398f938bc7c0c34e21d41f6990c46) Thanks [@Yuribenjamin](https://github.com/Yuribenjamin)! - **Tabs that share a `localStorage` key no longer write over each other.** Every tab held its own copy of the state and saved it whole, so the last tab to save erased what the others had recorded since it loaded, and a nudge revealed in one tab was unknown to the next, which could show it again inside the cooldown. With `localStorageAdapter` the store now reads the key again before each write: if another tab wrote since, it takes that state in, replays its own unsaved operations on top, and writes the result, synchronously, the `pagehide` flush included. While it has subscribers it follows the browser's `storage` event, the hook reads once more when the page comes back into view, and `reveal` reads the key before it decides and writes the reveal at once.
+  
+  **What to do.** Nothing with `localStorageAdapter`. `asyncStorageAdapter` and `mmkvAdapter` are unchanged: no extra reads on React Native. A custom adapter opts in by implementing the new optional `PersistAdapter.subscribe(changed)` next to a synchronous `load`. On shared storage, `load()` on a store that has loaded now reads again and takes in what the others wrote, where it was a no-op.
+  
+  **What it does not cover.** Two tabs that write in the same instant can still lose the last events of one: `localStorage` has no compare-and-write. During a deploy, a tab on the old code and one on the new each save under their own config, so what only one declares is dropped when the other saves. Two stores on one key in the same page merge on write and do not follow each other; share one store.
+  
+  The size budgets go to 3.2 kB for the hook and adapter path and 3.9 kB for all exports (measured 2.93 and 3.60 kB minified and gzipped).
+
+- [#94](https://github.com/Yuribenjamin/oracular/pull/94) [`d644b8d`](https://github.com/Yuribenjamin/oracular/commit/d644b8d6c37c13124c10e99533871a406cca7d56) Thanks [@Yuribenjamin](https://github.com/Yuribenjamin)! - **The store's default clock is the device clock again.** 0.3.0 made a monotonic timer anchored to saved history the default. Two things followed for every app that did not pass `now`. A user who returned after more than `maxResumeGap` (30 days) was held at the saved history, and stayed held on every later launch, because history then advances only by the time the app is open: evidence did not decay, cooldowns did not end, and `episodeTimeout` did not close a session across launches. And within one run the clock followed `performance.now()`, which does not count device sleep on every platform, so a tab left open overnight could see no time pass. The default is now `Date.now`, read at each call, as in 0.2.x: time away counts as it passed.
+  
+  **What to do.** Nothing, for the default: remove a `now: Date.now` you added to work around 0.3.0 if you like. To keep the history clock, pass `clock: 'history'`; it is unchanged, limits included, and they are now written down in the README and on the Clocks page. `monotonicNow` and `maxResumeGap` belong to that clock and are a `TypeError` without `clock: 'history'`, so a store set up for it does not run on the other one without a word. `now`, when given, is still the clock whatever else is set.
+  
+  `getClockStatus()` returns `'wall'` for the default clock (new), `'custom'` when `now` was supplied, and `'steady'` or `'held'` under `clock: 'history'`. `ClockStatus` gains `'wall'`; a `switch` over it needs the new case. State saved under 0.3.0 loads as it is. A store that 0.3.0 had held resumes at the device time: the next event closes the session `episodeTimeout` should have closed, and `settleOnLoad` does the same at load.
+
+### Patch Changes
+
+- [#90](https://github.com/Yuribenjamin/oracular/pull/90) [`6f35dba`](https://github.com/Yuribenjamin/oracular/commit/6f35dba9ad2247e8a66253d72aaebd79271ad1a4) Thanks [@Yuribenjamin](https://github.com/Yuribenjamin)! - **`observe(event)` replays the event as it was.** An event passed to `store.observe` before the stored state had finished loading was kept by reference for the replay, so a caller that reused or changed the object before the read settled replayed a different name or time onto the loaded state than the one the state in memory had received. The event's `name` and `at` are now read when the call is accepted, into an event of the store's own; `props`, which the engine checks and never reads, is carried as the object it was. `track` builds its own event and was never affected.
+
 ## 0.3.0
 
 ### Minor Changes
