@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.0-rc.1
+
+### Patch Changes
+
+- [#109](https://github.com/Yuribenjamin/oracular/pull/109) [`f851323`](https://github.com/Yuribenjamin/oracular/commit/f8513235735c4bf5e411220bd8b218b077252496) Thanks [@Yuribenjamin](https://github.com/Yuribenjamin)! - **Installing with Yarn 1 no longer warns about workspaces.** The repository root is both the `oracular` package and its npm workspace root, so the published `package.json` declared `workspaces`. Yarn 1 reads that field in an installed package and printed `warning Workspaces can only be enabled in private projects.` on every install of an app that depends on oracular, several times per install. Found by installing `1.0.0-rc.0` in a production app with Yarn 1.22; 0.19.0 does the same. The tarball's `package.json` is now the repository's without that field, and nothing else in the package changes.
+  
+  **What to do.** Nothing: the warning goes away with the upgrade.
+
 ## 1.0.0-rc.0
 
 ### Major Changes
