@@ -483,7 +483,7 @@ describe('createIntentStore', () => {
       expect(d.writes).toStrictEqual([serialize(s)]);
     });
 
-    it('the debounced save and an episode close retry the read too, and write nothing while it fails', async () => {
+    it('the debounced save and an episode close retry the read too, write nothing while it fails, and the run of failures is reported once', async () => {
       const d = deferredAdapter(saved);
       const r = recorder();
       const store = createIntentStore(upgradeConfig({ episodeTimeout: 30 * MINUTE }), {
@@ -504,7 +504,9 @@ describe('createIntentStore', () => {
       await microtasks();
       expect(d.reads()).toBe(3);
       expect(d.writes).toHaveLength(0);
-      expect(r.phases).toStrictEqual(['load', 'load', 'load']);
+      // Three reads failed in a row: one report, with the first error.
+      expect(r.phases).toStrictEqual(['load']);
+      expect(r.errors).toStrictEqual([new Error('busy')]);
     });
 
     it('stored data that cannot be parsed is reported as parse once, blocks writes, and is not read again by saves', async () => {
@@ -937,7 +939,146 @@ describe('createIntentStore', () => {
     });
   });
 
-  it('without onError, a failed read warns once per phase in development; with onError nothing is logged', async () => {
+  describe('a run of failures is reported once', () => {
+    const cases: [string, (full: () => boolean, writes: string[]) => PersistAdapter['save']][] = [
+      [
+        'throws',
+        (full, writes) => (json) => {
+          if (full()) throw new Error('quota');
+          writes.push(json);
+        },
+      ],
+      [
+        'rejects',
+        (full, writes) => (json) => {
+          if (full()) return Promise.reject(new Error('quota'));
+          writes.push(json);
+          return Promise.resolve();
+        },
+      ],
+    ];
+    it.each(cases)(
+      'a write that %s on every attempt is one report, and the first failure after a write that landed is another',
+      async (_how, save) => {
+        let full = true;
+        const writes: string[] = [];
+        const r = recorder();
+        const store = createIntentStore(config, {
+          persist: { load: () => null, save: save(() => full, writes) },
+          now: () => T,
+          onError: r.onError,
+        });
+        await store.load();
+        const act = async (name: string) => {
+          assertInvariants(store.track(name));
+          await vi.advanceTimersByTimeAsync(250);
+        };
+        await act('pricing.viewed');
+        await act('limit.hit');
+        await act('pricing.viewed');
+        expect(writes).toHaveLength(0);
+        expect(r.phases).toStrictEqual(['save']);
+
+        full = false;
+        await act('limit.hit');
+        expect(writes).toStrictEqual([serialize(store.getState())]);
+        expect(r.phases).toStrictEqual(['save']);
+
+        full = true;
+        await act('pricing.viewed');
+        await act('limit.hit');
+        expect(r.phases).toStrictEqual(['save', 'save']);
+      },
+    );
+
+    it('a clear that keeps failing is one report, and the first failure after one that worked is another', async () => {
+      let blocked = true;
+      const r = recorder();
+      const store = createIntentStore(config, {
+        persist: {
+          load: () => null,
+          save: () => {},
+          remove: () => {
+            if (blocked) throw new Error('blocked');
+          },
+        },
+        now: () => T,
+        onError: r.onError,
+      });
+      await store.load();
+      await store.clear();
+      await store.clear();
+      expect(r.phases).toStrictEqual(['clear']);
+      blocked = false;
+      await store.clear();
+      blocked = true;
+      await store.clear();
+      expect(r.phases).toStrictEqual(['clear', 'clear']);
+    });
+
+    it('a read that keeps failing is one report, however many attempts and events there are', async () => {
+      let reads = 0;
+      const r = recorder();
+      const store = createIntentStore(config, {
+        persist: {
+          load: () => {
+            reads++;
+            throw new Error('blocked');
+          },
+          save: () => {},
+        },
+        now: () => T,
+        onError: r.onError,
+      });
+      await store.load();
+      for (const name of ['pricing.viewed', 'limit.hit', 'pricing.viewed', 'limit.hit']) {
+        assertInvariants(store.track(name));
+        await vi.advanceTimersByTimeAsync(250);
+      }
+      expect(reads).toBe(5);
+      expect(r.phases).toStrictEqual(['load']);
+      expect(store.getStatus()).toBe('failed');
+    });
+
+    it('each phase has its own run: a failing read does not hide a failing clear', async () => {
+      const r = recorder();
+      const store = createIntentStore(config, {
+        persist: {
+          load: () => {
+            throw new Error('no read');
+          },
+          save: () => {},
+          remove: () => {
+            throw new Error('no remove');
+          },
+        },
+        now: () => T,
+        onError: r.onError,
+      });
+      await store.load();
+      await store.load();
+      await store.clear();
+      expect(r.phases).toStrictEqual(['load', 'clear']);
+    });
+
+    it('stored data that cannot be parsed is still reported once per content, run or no run', async () => {
+      let stored: string | null = '{"version":';
+      const r = recorder();
+      const store = createIntentStore(config, {
+        persist: { load: () => stored, save: () => {} },
+        now: () => T,
+        onError: r.onError,
+      });
+      await store.load();
+      await store.load();
+      expect(r.phases).toStrictEqual(['parse']);
+      stored = 'not json either';
+      await store.load();
+      expect(r.phases).toStrictEqual(['parse', 'parse']);
+    });
+  });
+
+  it('without onError, a development build warns once for a run of failed reads; with onError nothing is logged', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const throwing: PersistAdapter = {
       load: () => {
