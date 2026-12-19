@@ -210,8 +210,12 @@ function pinKeys<T extends object>(obj: T, keys: readonly (keyof T)[], t: number
 /**
  * Ends the current episode at `at`. Every intent whose outcome did not arrive gives a miss to
  * each signal seen this episode and counts the episode toward its base rate, or, with
- * `IntentConfig.attribution` set, holds the episode for the outcome instead. Call it when a
- * session ends: tab closed, app backgrounded, user signed out.
+ * `IntentConfig.attribution` set, holds the episode for the outcome instead. Call it where the app
+ * knows the session is over, such as sign-out. Idle sessions need no call: with
+ * `config.episodeTimeout` set they close on their own. Do not call it on `pagehide`,
+ * `visibilitychange` or when an app goes to the background: a short switch away is not the end
+ * of a session, and ending it there gives the signals seen so far a miss and leaves the outcome
+ * a minute later with nothing to credit.
  *
  * @param state - The current state. Not mutated.
  * @param at - When the episode ended. If it had already timed out under
@@ -221,10 +225,10 @@ function pinKeys<T extends object>(obj: T, keys: readonly (keyof T)[], t: number
  * @throws `TypeError` when `state` is not an engine state or `at` is not a finite number.
  * @example
  * ```ts
- * window.addEventListener('pagehide', () => {
+ * function signOut() {
  *   state = endEpisode(state, Date.now());
  *   localStorage.setItem('oracular', serialize(state));
- * });
+ * }
  * ```
  */
 export function endEpisode(state: EngineState, at: number): EngineState {

@@ -5,7 +5,7 @@ oracular ships one binding, [`@oracular/react`](#react). The Vue, React Native a
 1. **Load** with `deserialize(saved, { config })`, falling back to `createState(config)`. Passing the current config is what makes new weights apply and removed signals disappear; loading without it restores the old snapshot and runs your old weights.
 2. **Observe** events with a timestamp.
 3. **Persist** every time the state changes.
-4. **Let episodes end.** Set `episodeTimeout` and let idle gaps close episodes; call `endEpisode` on sign-out. Do **not** end an episode on `pagehide`, `visibilitychange` or the app going to the background: a short switch away is not a session boundary, and ending it there gives the signals seen so far a miss and leaves the outcome a minute later with nothing to credit. Flush the pending save on those events instead.
+4. **Let episodes end.** Set `episodeTimeout` and let idle gaps close episodes; call `endEpisode` only where the app knows the session is over, which in practice is a sign-out that keeps the state for the user's return (one that forgets the user discards the state instead: [One state per user](/guide/persistence#one-state-per-user)). Do **not** end an episode on `pagehide`, `visibilitychange` or the app going to the background: a short switch away is not a session boundary, and ending it there gives the signals seen so far a miss and leaves the outcome a minute later with nothing to credit. Flush the pending save on those events instead.
 5. **Reveal** when `shouldReveal` is true, then `markRevealed`.
 
 The config is shared by all examples:
@@ -37,29 +37,36 @@ npm install oracular @oracular/react
 `createIntentStore` holds one engine state with a clock, subscribers and persistence; `useIntent` binds a component to it through `useSyncExternalStore`. Reads go to the store's current state, not to a render-time copy, so `track` followed by `reveal` in the same click sees the event.
 
 ```tsx
-import { createIntentStore, localStorageAdapter, useIntent } from '@oracular/react';
+import { createIntentStore, localStorageAdapter, useIntent, usePrediction } from '@oracular/react';
 import { config } from './intent-config';
 
 // Once, for the app: persisted in localStorage, loaded on first mount.
 export const store = createIntentStore(config, { persist: localStorageAdapter() });
 
 export function Pricing() {
-  const { track, reveal, predict } = useIntent(store);
+  const { track, reveal } = useIntent(store); // for handlers
+  const { p } = usePrediction(store, 'upgrade'); // for what is rendered
   return (
     <button onClick={() => { track('pricing.viewed'); if (reveal('upgrade')) openOffer(); }}>
-      See plans ({predict('upgrade').p.toFixed(2)})
+      See plans ({p.toFixed(2)})
     </button>
   );
 }
 ```
 
-The hook returns `state` (the rendered snapshot), `track`, `shouldReveal`, `reveal` (check and mark in one step), `predict`, `explain`, `evaluate`, `endEpisode` and the `store`. The functions keep their identity across renders, so a memo that should follow the state depends on `state`, not on them. On mount it loads the persisted state; it flushes the pending save when the page becomes hidden, on `pagehide` and on unmount, and never ends an episode on those events. `IntentProvider` and `useIntentContext()` share one store through context, and the provider runs the same lifecycle; `useIntent(config, options)` gives a single component a store of its own, created on the first render and kept whatever config later renders pass. The clock is injectable (`now` in the options), so tests stay deterministic. A runnable version of this page, with the inspector in a side panel, is [`examples/react-vite`](https://github.com/Yuribenjamin/oracular/tree/main/examples/react-vite) in the repository.
+The hook returns `state` (the rendered snapshot), `track`, `shouldReveal`, `reveal` (check and mark in one step), `predict`, `explain`, `evaluate`, `endEpisode` and the `store`. The functions keep their identity across renders, so a memo that should follow the state depends on `state`, not on them. On mount it loads the persisted state; it flushes the pending save when the page becomes hidden, on `pagehide` and on unmount, and never ends an episode on those events. `IntentProvider` and `useIntentContext()` share one store through context, and the provider runs the same lifecycle; `useIntent(config, options)` gives a single component a store of its own, created on the first render and kept whatever config later renders pass. The clock is injectable (`now` in the options), so tests stay deterministic; a store with `persist` writes 250 ms after a change, so `await store.dispose()` at the end of each test, or the write lands in the next one. A runnable version of this page, with the inspector in a side panel, is [`examples/react-vite`](https://github.com/Yuribenjamin/oracular/tree/main/examples/react-vite) in the repository.
+
+**Render from snapshots, call the functions in handlers.** `state`, `usePrediction` and `useIntentSelector` are snapshots and follow every change. `predict`, `explain`, `evaluate` and `shouldReveal` from the hook read the store when called, which is what a click handler or an effect wants. Called while rendering, they depend on a memo you do not write: the [React Compiler](https://react.dev/learn/react-compiler) caches `{predict('upgrade').p.toFixed(2)}` on the identity of `predict`, which never changes, and the button keeps showing the first value while the store moves on. Run with React 19.1 and compiler 1.0: the hook's `predict()` in JSX stayed at its first value, while `usePrediction`, `useIntentSelector` and the core's `predict(state, intent, store.now())` on the rendered `state` followed every event.
+
+**Outside React** the store has `track`, `observe`, `reveal`, `markRevealed`, `endEpisode`, `getState`, `now` and the persistence methods, and no `predict`, `explain`, `evaluate` or `shouldReveal`: call the core's on its state, `predict(store.getState(), 'upgrade', store.now())`.
 
 **What the store does with persistence.** It never writes before the stored state has been read, so an early flush (StrictMode's double effect, a component unmounting at once, a slow first read) cannot put a fresh state over the history: a flush during the read waits for it, and everything tracked meanwhile, even before `load()` was called, is replayed onto the loaded state stamped at the time it happened, and an event given to `store.observe` is replayed as it was when called, whatever the caller does with the object afterwards. Saves are debounced (`saveDelay`, 250 ms), skipped when nothing changed, written at once when an episode closes, and run one at a time. A read that fails is reported through `onError(error, 'load')`; the store keeps working in memory, writes nothing until a later read succeeds, and the next save, `flush()` or `load()` retries. Stored data that cannot be parsed is reported once as `'parse'` and blocks writes the same way, but saves do not read it again, since the same bytes would fail the same way: `load()` reads again and reports only if the stored data changed, and `clear()` starts over, which is the usual handling (`onError: (error, phase) => { if (phase === 'parse') void store.clear(); }`). The other phases are `'save'` and `'clear'`. A read, a write or a clear that keeps failing is reported at its first failure and again only after that phase has worked once, so a storage that stays blocked or full is one call to `onError`, not one per user action. Without `onError`, a development build warns on the same occasions in the console. `store.getStatus()` reports `memory`, `idle`, `loading`, `loaded`, `failed` or `disposed`. With `localStorageAdapter` the key is shared between tabs, and the store keeps them together: it reads the key again before each write and each `reveal`, takes in what another tab wrote with its own unsaved operations replayed on top, and follows the `storage` event while a component is mounted, so no tab writes over another and a nudge shown in one is not shown again by the next. Before the read settles, `reveal` decides on the state in memory, not on the stored history; where a nudge on the first screen must respect a stored cooldown, `await store.load()` before that screen renders.
 
 **Server rendering.** The server renders the fresh state: it has no storage, and effects do not run there. The hooks hydrate with that same fresh state (`store.getInitialState()`, the state the store was created with) and then show the loaded one, so `await store.load()` before hydration is safe for `state`, `usePrediction` and `useIntentSelector`, which render from their snapshot. The functions the hook returns, `predict`, `explain`, `evaluate` and `shouldReveal`, read the state as it is now, which may already be the loaded one: in a tree the server rendered, keep them in handlers and render from `state` or `usePrediction`.
 
-**Sign-out.** `await store.clear()` forgets the user: a fresh state, the stored key removed, writes allowed again. To wipe the storage yourself, `await store.dispose()` first, which cancels the pending save and stops further writes, resolving once nothing is in flight; `flush()` before it if the last state should be kept.
+**Sign-out.** There are two kinds, and they call different things. To **forget the user** (one storage key for whoever signs in on this browser), `await store.clear()`: a fresh state, the stored key removed, writes allowed again. There is nothing to end first, the state is gone. To **keep the state for the user's return**, give each user a key of their own, `createIntentStore(config, { persist: localStorageAdapter(`oracular:${userId}`) })` at sign-in, and at sign-out `store.endEpisode()`, `await store.flush()` and `await store.dispose()`: the session is over, so the signals that did not lead to the outcome get their miss, the state is saved, and the store writes nothing more. To wipe the storage yourself, `await store.dispose()` first, which cancels the pending save and stops further writes, resolving once nothing is in flight; `flush()` before it if the last state should be kept.
+
+Do it **wherever a session ends**, not only in the sign-out button: an expired session, a 401 that sends the user to the login page, a forced sign-out. And do it in every tab. `clear()` in one tab does not stop another that is still open: that tab takes in the removal and starts from a fresh state, but it writes the key again at its next event, and what it leaves there is where the next person to sign in starts. [One state per user](/guide/persistence#one-state-per-user) has the choice in full.
 
 **Rendering less.** `useIntent` re-renders on every change, including events no intent declares, because every event extends the episode. `usePrediction(store, intent, opts?)` re-renders only when that intent's state changes, `useIntentSelector(store, selector, isEqual?)` only when its selection does, and `useIntentStore()` returns the provider's store without subscribing:
 
@@ -127,7 +134,7 @@ export function useIntent() {
 A composable with a `shallowRef` (the state is immutable, so deep reactivity is wasted) and a `watch` that persists.
 
 ```ts
-import { onMounted, onUnmounted, shallowRef, watch } from 'vue';
+import { onMounted, shallowRef, watch } from 'vue';
 import {
   createState, deserialize, endEpisode, markRevealed, observe, serialize, shouldReveal,
   type EngineState,
@@ -144,12 +151,11 @@ export function useIntent() {
     if (saved) {
       try { state.value = deserialize(saved, { config }); } catch { /* keep the fresh state */ }
     }
-    window.addEventListener('pagehide', end);
   });
-  onUnmounted(() => window.removeEventListener('pagehide', end));
 
   watch(state, (s) => localStorage.setItem(KEY, serialize(s)));
 
+  // For sign-out. Not for `pagehide` or a hidden tab: `episodeTimeout` closes idle sessions.
   function end() {
     state.value = endEpisode(state.value, Date.now());
   }
@@ -163,7 +169,7 @@ export function useIntent() {
     return true;
   }
 
-  return { state, track, reveal };
+  return { state, track, reveal, end };
 }
 ```
 
@@ -175,7 +181,7 @@ Three things differ from the web version, and all three come from a real integra
 - **Queue events that arrive before the saved state has loaded.** `AsyncStorage` is asynchronous, and your first screens emit events immediately. Events observed before the load resolves are queued and applied once it has.
 - **Debounce the save.** Serialize on every change but write a couple of seconds later, and flush at once when the app leaves the foreground.
 
-The engine itself is plain ES2020 with no globals, so it runs unchanged on Hermes and through Metro, including Expo (verified with Expo SDK 57). No polyfills, no native module.
+The engine itself is plain ES2020 with no globals, so it runs unchanged on Hermes and through Metro, including Expo (verified with Expo SDK 54 and 57; SDK 54 on an Android emulator and a physical Android phone). No polyfills, no native module.
 
 - **Hold `observe` until the clock is trusted.** A device that boots in 1970 and syncs its clock later makes one monotone jump that the engine cannot tell from a long absence ([Decay → Clocks](/guide/concepts/decay#clocks)): the evidence decays away and the session closes. Queue events while the clock is implausible and release them once it is, the way the load queue below holds them; events the device stamped in 1970 are better dropped than replayed:
 
@@ -189,7 +195,14 @@ The engine itself is plain ES2020 with no globals, so it runs unchanged on Herme
   }
   ```
 
-With `@oracular/react` all three come built in: `createIntentStore(config, { persist: asyncStorageAdapter('oracular', AsyncStorage) })` (or `mmkvAdapter(key, mmkv)`), `useIntent(store)` in screens, and `flushOnBackground(store, AppState)` once, with React Native's `AppState`, since `pagehide` and `visibilitychange` do not exist there and the hook alone would only flush on unmount. The store replays events tracked before the read settled onto the loaded state, never writes before that read, debounces saves, and never ends an episode on its own; the helper flushes when the app leaves `active` and retries a failed read when it returns. On a cold start, `await store.load()` before hiding the splash screen if the first screen reveals a nudge: until the read settles, `reveal` decides on the state in memory. The same loop by hand:
+With `@oracular/react` all three come built in: `createIntentStore(config, { persist: asyncStorageAdapter('oracular', AsyncStorage) })` (or `mmkvAdapter(key, mmkv)`), `useIntent(store)` in screens, and `flushOnBackground(store, AppState)` once, with React Native's `AppState`, since `pagehide` and `visibilitychange` do not exist there and the hook alone would only flush on unmount. The store replays events tracked before the read settled onto the loaded state, never writes before that read, debounces saves, and never ends an episode on its own; the helper flushes when the app leaves `active` and retries a failed read when it returns. On a cold start, `await store.load()` before hiding the splash screen if the first screen reveals a nudge: until the read settles, `reveal` decides on the state in memory.
+
+Two things to know when the app is more than one bundle target:
+
+- **A web target needs `localStorageAdapter`.** AsyncStorage on the web sits on `localStorage`, which every tab shares, but `asyncStorageAdapter` reads through a promise and so cannot be treated as shared: two tabs each write what they hold, and the last one wins. With three events tracked in one store and one in a second, the key ended up with one of the four. Pick the adapter by platform: `Platform.OS === 'web' ? localStorageAdapter('oracular') : asyncStorageAdapter('oracular', AsyncStorage)`.
+- **Use `import` throughout.** Metro, as React Native 0.81 and Expo SDK 54 set it up, resolves `import` to the ESM build and `require` to the CommonJS build, for both packages. An app that uses both gets two copies, and for `@oracular/react` that means two contexts: a provider from one copy is invisible to the hooks of the other. (Jest takes the CommonJS build, which is fine: it is the only copy there.)
+
+The same loop by hand:
 
 ```tsx
 import AsyncStorage from '@react-native-async-storage/async-storage';

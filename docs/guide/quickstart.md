@@ -53,15 +53,20 @@ export function track(name: string) {
   persist();
 }
 
-// End the episode when the session ends, so signals that were not followed by
-// the outcome get their miss and the engine can learn from it.
-window.addEventListener('pagehide', () => {
+// Sessions end on their own: an idle gap of `episodeTimeout` closes the episode,
+// and the signals that were not followed by the outcome get their miss, which is
+// what the engine learns from. Do not end it on `pagehide` or when the tab is
+// hidden: a short switch away is not the end of a session. Call `endEpisode`
+// only where the app knows the session is over, such as sign-out.
+export function signOut() {
   state = endEpisode(state, Date.now());
   persist();
-});
+}
 ```
 
 Call `track('pricing.viewed')`, `track('limit.hit')` and `track('upgrade.completed')` from the places in your app where those things happen. That is the entire integration. Note that the outcome is not a separate API: **an outcome is just `observe()` with the outcome's event name.** The engine recognises `upgrade.completed` because the config names it in `outcome`.
+
+`signOut` keeps the state for the user's next visit. Where more than one person signs in on the same browser, give each user a key of their own or discard the state instead: see [One state per user](/guide/persistence#one-state-per-user).
 
 ## Next
 

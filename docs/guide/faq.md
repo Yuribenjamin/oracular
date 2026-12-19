@@ -14,7 +14,7 @@ Learning is per user, on their device, from their own outcomes. The engine recor
 
 ## When do I call `endEpisode`?
 
-On sign-out; otherwise let `episodeTimeout` end it. Set it (30 idle minutes is the usual web convention) and idle gaps close episodes on their own. Do not end an episode on `pagehide`, `visibilitychange` or the app going to the background: a short switch away is not a session boundary. Flush your pending save on those events instead. Without episodes ending there are no misses, and the engine cannot learn. See [Episodes & learning](/guide/concepts/episodes-and-learning#what-you-have-to-do).
+Where the app knows the session is over, which in practice is a sign-out that keeps the state for the user's return; otherwise let `episodeTimeout` end it. (A sign-out that forgets the user discards the state instead, `store.clear()` with `@oracular/react`: see [One state per user](/guide/persistence#one-state-per-user).) Set it (30 idle minutes is the usual web convention) and idle gaps close episodes on their own. Do not end an episode on `pagehide`, `visibilitychange` or the app going to the background: a short switch away is not a session boundary. Flush your pending save on those events instead. Without episodes ending there are no misses, and the engine cannot learn. See [Episodes & learning](/guide/concepts/episodes-and-learning#what-you-have-to-do).
 
 ## Why did Monday's session get a miss for Tuesday's upgrade?
 

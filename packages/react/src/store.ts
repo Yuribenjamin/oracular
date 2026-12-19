@@ -140,7 +140,11 @@ export interface IntentStore {
    * object it was.
    */
   observe(event: IntentEvent): EngineState;
-  /** `endEpisode` at `at`, default now. Call it on sign-out, never on a background switch. */
+  /**
+   * `endEpisode` at `at`, default now. Call it where the session is over and the state is kept,
+   * such as a sign-out with a key per user (one that forgets the user calls `clear` instead);
+   * never on a background switch.
+   */
   endEpisode(at?: number): EngineState;
   /** `markRevealed` at `at`, default now. */
   markRevealed(intent: string, at?: number): EngineState;
