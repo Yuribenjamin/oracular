@@ -1,4 +1,11 @@
-import { createState, observe, predict, serialize } from 'oracular';
+import {
+  createState,
+  observe,
+  type Prediction,
+  predict,
+  type RevealOptions,
+  serialize,
+} from 'oracular';
 import { act, type ReactElement, StrictMode, useState } from 'react';
 import { createRoot, hydrateRoot } from 'react-dom/client';
 import { renderToString } from 'react-dom/server';
@@ -458,6 +465,59 @@ describe('useIntent', () => {
       store.track('s');
     });
     expect(view.text('#exact')).toBe('same');
+  });
+
+  it('usePrediction passes every reveal option on, as predict does', () => {
+    const config = {
+      intents: {
+        tip: {
+          prior: 0.5,
+          priorStrength: 2,
+          halfLife: DAY,
+          signals: { s: 5 },
+          outcome: 'done',
+          saturate: false,
+        },
+      },
+    };
+    let t = T;
+    const store = createIntentStore(config, { now: () => t });
+    // A reveal, then the outcome a minute later: both cooldowns are running, the outcome's last.
+    assertInvariants(store.track('s'));
+    assertInvariants(store.markRevealed('tip'));
+    t += MINUTE;
+    assertInvariants(store.track('done'));
+    t += MINUTE;
+
+    // One case per option. The Record type stops this file compiling when the core gains a
+    // reveal option with no case here. `changes` is false for `threshold` alone: it decides
+    // `shouldReveal` and appears nowhere in a prediction.
+    const cases: Record<keyof RevealOptions, { opts: RevealOptions; changes: boolean }> = {
+      threshold: { opts: { threshold: 0.9 }, changes: false },
+      z: { opts: { z: 0 }, changes: true },
+      cooldown: { opts: { cooldown: 0 }, changes: true },
+      outcomeCooldown: { opts: { outcomeCooldown: 0 }, changes: true },
+      bound: { opts: { bound: 'exact' }, changes: true },
+    };
+    const plain = predict(store.getState(), 'tip', t);
+    expect(plain.suppressedUntil).toBe(T + MINUTE + DAY);
+    for (const [name, { opts, changes }] of Object.entries(cases)) {
+      const seen: Prediction[] = [];
+      function Probe() {
+        seen.push(usePrediction(store, 'tip', opts));
+        return null;
+      }
+      const view = mount(<Probe />);
+      expect(seen.at(-1), name).toStrictEqual(predict(store.getState(), 'tip', t, opts));
+      if (changes) expect(seen.at(-1), name).not.toStrictEqual(plain);
+      view.unmount();
+    }
+    // The outcome's own cooldown switched off leaves the reveal's, which ends a minute earlier.
+    function Outcome() {
+      const { suppressedUntil } = usePrediction(store, 'tip', { outcomeCooldown: 0 });
+      return <span id="until">{suppressedUntil}</span>;
+    }
+    expect(mount(<Outcome />).text('#until')).toBe(String(T + DAY));
   });
 
   it('useIntentSelector re-renders only when the selection changes, with an inline selector and comparison', () => {
