@@ -30,6 +30,12 @@ import { createIntentStore, type IntentStore, type IntentStoreOptions } from './
  * depend on `state`, not on them. In a server-rendered tree, render from `state` (or
  * `usePrediction`), which hydrates with what the server rendered; the functions read the state as
  * it is now, which may already be the loaded one.
+ *
+ * `shouldReveal`, `predict`, `explain` and `evaluate` are for handlers and effects. To render a
+ * value, use `state`, `usePrediction` or `useIntentSelector`: the React Compiler caches a call
+ * made while rendering on the function's identity, which never changes, and the component keeps
+ * showing the first answer. The identity is stable on purpose: an effect that tracks an event
+ * and then checks `shouldReveal`, with both in its dependencies, runs once.
  */
 export interface UseIntent {
   /** The rendered snapshot: the state as of the last change, for display. */
@@ -38,11 +44,27 @@ export interface UseIntent {
   store: IntentStore;
   /** `observe` with the event stamped by the store's clock. */
   track(name: string, props?: Record<string, unknown>): void;
+  /**
+   * `shouldReveal` on the store's state as it is now. For handlers and effects; to render the
+   * decision, use `useIntentSelector` with the core's `shouldReveal`.
+   */
   shouldReveal(intent: string, opts?: RevealOptions): boolean;
   /** `shouldReveal` and `markRevealed` as one step: true when the reveal happened. */
   reveal(intent: string, opts?: RevealOptions): boolean;
+  /**
+   * `predict` on the store's state as it is now. For handlers and effects; to render the
+   * prediction, use `usePrediction`.
+   */
   predict(intent: string, opts?: RevealOptions): Prediction;
+  /**
+   * `explain` on the store's state as it is now. For handlers and effects; to render it, call
+   * the core's `explain` on `state`.
+   */
   explain(intent: string, opts?: ExplainOptions): SignalExplanation[];
+  /**
+   * `evaluate` on the store's state as it is now. For handlers and effects; to render it, call
+   * the core's `evaluate` on `state`.
+   */
   evaluate(intent: string, opts?: EvaluateOptions): Evaluation;
   /**
    * Ends the open episode now. For a sign-out that keeps the state (one that forgets the user
