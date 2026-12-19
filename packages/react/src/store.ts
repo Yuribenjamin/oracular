@@ -85,7 +85,10 @@ export interface IntentStoreOptions {
  *
  * Persistence never writes before the first read has settled, so an early flush (React's
  * StrictMode, a component unmounting at once, the app backgrounding at cold start) cannot write a
- * fresh state over the stored history. A server render shows the fresh state; the hooks hydrate
+ * fresh state over the stored history. On storage that other tabs write too, such as
+ * `localStorageAdapter`'s, it reads the key again before each write and takes in what another tab
+ * wrote, with its own unsaved operations on top, instead of writing over it. A server render
+ * shows the fresh state; the hooks hydrate
  * with that same state and then switch to the loaded one, so a store loaded before hydration
  * does not disagree with the markup the server sent.
  */
@@ -109,7 +112,10 @@ export interface IntentStore {
    * settlement was skipped.
    */
   getClockStatus(): ClockStatus;
-  /** Calls `listener` after every change; returns the unsubscribe function. */
+  /**
+   * Calls `listener` after every change; returns the unsubscribe function. While the store has a
+   * listener it also follows the changes other tabs make to shared storage.
+   */
   subscribe(listener: () => void): () => void;
   /** The store's clock. */
   now(): number;
@@ -129,14 +135,18 @@ export interface IntentStore {
   /**
    * `shouldReveal` and `markRevealed` as one step against the current state, at the clock's now:
    * true when the reveal happened, false when the gate or a cooldown said no. Before the first
-   * read has settled it decides on the state in memory, not on the stored history.
+   * read has settled it decides on the state in memory, not on the stored history. On storage
+   * shared with other tabs it reads the key first and writes the reveal at once, so two tabs do
+   * not both reveal inside one cooldown.
    */
   reveal(intent: string, opts?: RevealOptions): boolean;
   /**
    * With settleOnLoad, restored state is settled after replay, before notifying subscribers.
    * Changes are saved through the normal debounce; loading does not wait for the write.
    * Reads the saved state through the adapter. Every caller gets the same promise while the read
-   * is in flight, and a store that has loaded does not read again. Operations made before the
+   * is in flight, and a store that has loaded does not read again, unless its storage is shared
+   * with other tabs (see {@link PersistAdapter.subscribe}): there a later `load` takes in what
+   * they wrote since, synchronously. Operations made before the
    * read settles are applied to the state in memory at once and replayed onto the loaded state
    * afterwards, so events from the first screens are never lost. A read that throws is reported
    * as `onError(error, 'load')`, leaves the store working in memory, blocks writes, and is retried
@@ -217,6 +227,24 @@ export function createIntentStore(
   let writing: Promise<void> | null = null;
   /** Bumped by `clear` and `dispose`; a read or write from an earlier generation is discarded. */
   let generation = 0;
+  /**
+   * The key is shared with other stores (other tabs) and can be read synchronously: the adapter
+   * has `subscribe`, and no read of it has answered with a promise. `queue` then lives on after
+   * the load, as the operations storage does not hold yet.
+   */
+  let shared = persist?.subscribe !== undefined;
+  /** A read that answers later: the key cannot be checked inside a write, so it is not shared. */
+  const later = (read: unknown): read is PromiseLike<unknown> => {
+    if (typeof (read as { then?: unknown } | null)?.then !== 'function') return false;
+    shared = false;
+    if (status === 'loaded') queue = null;
+    return true;
+  };
+  /** Stops the adapter's change notifications; set while the store has subscribers. */
+  let unfollow: (() => void) | null = null;
+
+  const parse = (json: string): EngineState =>
+    deserialize(json, opts.migrate === undefined ? { config } : { config, migrate: opts.migrate });
 
   const notify = (): void => {
     let failure: { error: unknown } | null = null;
@@ -230,41 +258,102 @@ export function createIntentStore(
     if (failure !== null) throw failure.error;
   };
 
+  /**
+   * Shared storage only: reads the key and, if another store wrote since this one last read or
+   * wrote it, takes that state in with this store's unsaved operations replayed on top. Data it
+   * cannot parse is reported as `'parse'` and blocks writes, as on a load. Does not notify.
+   */
+  const refresh = (): void => {
+    if (persist === undefined || !shared || status !== 'loaded' || writing !== null) return;
+    let held: string;
+    try {
+      const read = persist.load();
+      if (later(read)) {
+        // Only a store cleared before its first read gets here. The answer is not waited for.
+        read.then(undefined, () => {});
+        return;
+      }
+      // An empty key holds what a fresh state holds: another store cleared it.
+      held = read ?? freshJson;
+    } catch {
+      // A storage that fails to read fails the write that follows too, which reports it.
+      return;
+    }
+    if (held === lastSaved) return;
+    let next: EngineState;
+    try {
+      next = parse(held);
+    } catch (error) {
+      status = 'failed';
+      badJson = held;
+      onError(error, 'parse');
+      return;
+    }
+    for (const op of queue ?? []) next = op(next);
+    lastSaved = held;
+    state = next;
+  };
+
+  /** `refresh`, announced: for a change another store made that nothing here is about to write. */
+  const follow = (): void => {
+    const before = state;
+    refresh();
+    if (state !== before) notify();
+  };
+
   const write = (): Promise<void> => {
     if (persist === undefined || status !== 'loaded') return Promise.resolve();
-    const json = serialize(state);
+    let json = serialize(state);
     if (json === lastSaved) return writing ?? Promise.resolve();
     const gen = generation;
     if (writing !== null) {
       // One write at a time: after the current one lands, write whatever the state is by then.
       return writing.then(() => (gen === generation ? write() : undefined));
     }
+    // What another store wrote comes in first, so this write lands on top of it, not over it.
+    const before = state;
+    refresh();
+    if (status !== 'loaded') return Promise.resolve();
+    if (state !== before) json = serialize(state);
+    const written = json;
+    // The operations this write holds; those made while it is in flight stay queued.
+    const covered = queue?.length;
+    const landed = (): void => {
+      if (gen !== generation) return;
+      lastSaved = written;
+      queue?.splice(0, covered);
+    };
+    // Announced once the write has been handed over, so a subscriber that throws cannot skip it.
+    const announce = (): Promise<void> => {
+      try {
+        if (state !== before) notify();
+        return Promise.resolve();
+      } catch (error) {
+        return Promise.reject(error);
+      }
+    };
     let result: void | Promise<void>;
     try {
-      result = persist.save(json);
+      result = persist.save(written);
     } catch (error) {
       onError(error, 'save');
-      return Promise.resolve();
+      return announce();
     }
     if (result === undefined) {
       // A synchronous adapter has written: nothing to wait for.
-      if (gen === generation) lastSaved = json;
-      return Promise.resolve();
+      landed();
+      return announce();
     }
     const done: Promise<void> = Promise.resolve(result)
-      .then(
-        () => {
-          if (gen === generation) lastSaved = json;
-        },
-        (error) => {
-          onError(error, 'save');
-        },
-      )
+      .then(landed, (error) => {
+        onError(error, 'save');
+      })
       .finally(() => {
         if (writing === done) writing = null;
       });
     writing = done;
-    return done;
+    const told = announce();
+    return done.then(() => told);
   };
 
   const save = (): Promise<void> => {
@@ -299,15 +388,16 @@ export function createIntentStore(
   const apply = (op: Op): EngineState => {
     const prev = state;
     const next = op(prev);
-    // Queued regardless of effect: an endEpisode that found nothing open here may close the
-    // episode the saved state holds.
-    if (queue !== null) {
+    // Before the read has settled, queued regardless of effect: an endEpisode that found nothing
+    // open here may close the episode the saved state holds. After it (shared storage), only what
+    // changed the state, which is also what schedules the write that empties the queue.
+    if (queue !== null && (next !== prev || status !== 'loaded')) {
       if (queue.length >= MAX_QUEUE) {
         queue.shift();
         if (DEV && !warnedQueue) {
           warnedQueue = true;
           console.warn(
-            `@oracular/react: more than ${MAX_QUEUE} operations before the stored state loaded; the oldest will not be replayed onto it`,
+            `@oracular/react: more than ${MAX_QUEUE} operations the stored state does not hold yet; the oldest will not be replayed onto it`,
           );
         }
       }
@@ -323,6 +413,14 @@ export function createIntentStore(
   };
 
   const load = (): Promise<void> => {
+    if (status === 'loaded') {
+      // Shared storage: a load on a store that has loaded takes in what the others wrote since.
+      try {
+        follow();
+      } catch (error) {
+        return Promise.reject(error);
+      }
+    }
     if (persist === undefined || status === 'loaded' || status === 'disposed') {
       return Promise.resolve();
     }
@@ -332,7 +430,9 @@ export function createIntentStore(
     const attempt = (async (): Promise<void> => {
       let json: string | null | undefined;
       try {
-        json = await persist.load();
+        const read = persist.load();
+        later(read);
+        json = await read;
       } catch (error) {
         if (gen === generation) status = 'failed';
         onError(error, 'load');
@@ -344,7 +444,7 @@ export function createIntentStore(
         // memory is the truth. An empty key holds what a fresh state holds, so a flush with
         // nothing tracked writes nothing; the first change writes.
         status = 'loaded';
-        queue = null;
+        if (!shared) queue = null;
         badJson = null;
         lastSaved = freshJson;
         return;
@@ -356,10 +456,7 @@ export function createIntentStore(
       }
       let next: EngineState;
       try {
-        next = deserialize(
-          json,
-          opts.migrate === undefined ? { config } : { config, migrate: opts.migrate },
-        );
+        next = parse(json);
       } catch (error) {
         status = 'failed';
         badJson = json;
@@ -375,10 +472,12 @@ export function createIntentStore(
       }
       state = next;
       status = 'loaded';
-      queue = null;
-      // Storage still holds `json`: nothing could write while the read was in flight.
-      if (serialize(next) === json) lastSaved = json;
-      else schedule();
+      // On shared storage the replayed operations stay queued until the write below lands: a
+      // state another store writes first is taken in with them on top.
+      if (!shared) queue = null;
+      // Storage holds `json`, and the state is that plus what was replayed and settled.
+      lastSaved = json;
+      if (serialize(next) !== json) schedule();
       notify();
     })();
     const done: Promise<void> = attempt.finally(() => {
@@ -398,7 +497,7 @@ export function createIntentStore(
     }
     const fresh = createState(config);
     state = fresh;
-    queue = null;
+    queue = shared ? [] : null;
     lastSaved = null;
     badJson = null;
     status = 'loaded';
@@ -442,8 +541,17 @@ export function createIntentStore(
         timer = null;
       }
       queue = null;
+      unfollow?.();
+      unfollow = null;
     }
     return writing ?? Promise.resolve();
+  };
+
+  const mark = (intent: string, at: () => number): EngineState => {
+    const next = apply((s) => markRevealedAt(s, intent, at()));
+    // Shared storage: written at once, so a reveal another store decides on a moment later sees it.
+    if (shared) void flush();
+    return next;
   };
 
   const store: IntentStore = {
@@ -454,8 +562,15 @@ export function createIntentStore(
     getClockStatus: clock.status,
     subscribe: (listener) => {
       listeners.add(listener);
+      // Changes other stores make to the key are followed for as long as someone listens here.
+      if (unfollow === null && status !== 'disposed')
+        unfollow = persist?.subscribe?.(follow) ?? null;
       return () => {
         listeners.delete(listener);
+        if (listeners.size === 0) {
+          unfollow?.();
+          unfollow = null;
+        }
       };
     },
     now,
@@ -484,14 +599,14 @@ export function createIntentStore(
       const stamp = at === undefined ? clock.capture() : () => at;
       return apply((s) => endEpisodeAt(s, stamp()));
     },
-    markRevealed: (intent, at) => {
-      const stamp = at === undefined ? clock.capture() : () => at;
-      return apply((s) => markRevealedAt(s, intent, stamp()));
-    },
+    markRevealed: (intent, at) => mark(intent, at === undefined ? clock.capture() : () => at),
     reveal: (intent, revealOpts) => {
+      // Shared storage: decided on what the key holds now, so a reveal another store just made
+      // counts here before its change notification has arrived.
+      follow();
       const at = clock.capture();
       if (!shouldReveal(state, intent, at(), revealOpts)) return false;
-      apply((s) => markRevealedAt(s, intent, at()));
+      mark(intent, at);
       return true;
     },
     load,

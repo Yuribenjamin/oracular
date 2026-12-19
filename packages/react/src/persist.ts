@@ -8,6 +8,16 @@ export interface PersistAdapter {
   load(): string | null | Promise<string | null>;
   save(json: string): void | Promise<void>;
   remove?(): void | Promise<void>;
+  /**
+   * For storage that other stores write under the same key, such as another tab's: calls
+   * `changed` after one of them wrote or removed it, and returns the function that stops that.
+   * An adapter that has it, and whose `load` answers synchronously, tells the store the key is
+   * shared: the store then reads it again before each write and each `reveal`, takes in what the
+   * other store wrote with its own unsaved operations replayed on top, and follows `changed`
+   * while it has subscribers. With a `load` that returns a promise the key is not treated as
+   * shared, and a `save` that returns one leaves the time it takes open to another store's write.
+   */
+  subscribe?(changed: () => void): () => void;
 }
 
 /** The part of Web Storage the adapter uses: `localStorage`, `sessionStorage` or anything alike. */
@@ -38,7 +48,8 @@ function cannotRemove(method: string): Error {
 /**
  * Persists under `key` in Web Storage. The storage object is looked up on each call, so the
  * adapter can be created where `localStorage` does not exist yet (server rendering) and fail,
- * through `onError`, only when it is used there.
+ * through `onError`, only when it is used there. Its `subscribe` listens to the browser's
+ * `storage` event, so tabs that share the key take in each other's writes.
  *
  * @param key - The storage key. Default `"oracular"`.
  * @param storage - The storage to use. Default `globalThis.localStorage`.
@@ -60,6 +71,18 @@ export function localStorageAdapter(key = 'oracular', storage?: StorageLike): Pe
       const found = target();
       if (found.removeItem === undefined) throw cannotRemove('removeItem');
       found.removeItem(key);
+    },
+    subscribe: (changed) => {
+      // No events to listen to (a server, React Native): nothing else writes the key either.
+      if (typeof addEventListener !== 'function') return () => {};
+      const listener = (event: StorageEvent): void => {
+        // A null key is the whole storage cleared.
+        if ((event.key === key || event.key === null) && event.storageArea === target()) changed();
+      };
+      addEventListener('storage', listener);
+      return () => {
+        removeEventListener('storage', listener);
+      };
     },
   };
 }

@@ -54,7 +54,8 @@ function isStore(source: IntentStore | EngineConfig): source is IntentStore {
 
 /**
  * Loads the store on mount and flushes its pending save on `pagehide`, when the page becomes
- * hidden, and on unmount. Never ends an episode. Shared by `useIntent` and `IntentProvider`, and
+ * hidden, and on unmount; when the page comes back into view it takes in what other tabs wrote
+ * to shared storage. Never ends an episode. Shared by `useIntent` and `IntentProvider`, and
  * safe to run more than once on one store: a load is shared, and a flush with nothing new writes
  * nothing.
  */
@@ -71,6 +72,9 @@ function useStoreLifecycle(store: IntentStore): void {
     };
     const hidden = (): void => {
       if (document.visibilityState === 'hidden') flush();
+      // Back in view: a no-op once loaded, except on storage shared with other tabs, where it
+      // takes in what they wrote while this one could not hear them.
+      else void store.load();
     };
     window.addEventListener('pagehide', flush);
     document.addEventListener('visibilitychange', hidden);
@@ -90,7 +94,8 @@ function useStoreLifecycle(store: IntentStore): void {
  *
  * On mount the hook loads the persisted state (operations made before the load resolves are
  * replayed onto it) and flushes the pending save on `pagehide`, when the page becomes hidden,
- * and on unmount. Under server rendering, `state` hydrates with the fresh state the server
+ * and on unmount. With `localStorageAdapter`, tabs that share the key keep each other's events
+ * and reveals. Under server rendering, `state` hydrates with the fresh state the server
  * rendered and then shows the loaded one, so a store loaded before hydration is safe; the
  * function reads below go to the current state and belong in handlers, not in server-rendered
  * markup. It never ends an episode on those events: a short switch away is not a session
