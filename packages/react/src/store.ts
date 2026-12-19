@@ -77,8 +77,12 @@ export interface IntentStoreOptions {
   settleOnLoad?: boolean;
   /**
    * Called when a read, the parse of what was read, a write or a clear fails; the store keeps
-   * working from the state it has. Without it, a development build warns once per phase through
-   * `console.warn`; pass `() => {}` to silence that.
+   * working from the state it has. A read, a write or a clear that keeps failing is one call, not
+   * one per attempt: `'load'`, `'save'` and `'clear'` are each reported at their first failure
+   * and again only after that phase has worked once, so a storage that stays blocked or full
+   * does not report on every user action. `'parse'` is reported once per stored content that
+   * cannot be parsed. Without the option, a development build warns through `console.warn` on
+   * the same occasions; pass `() => {}` to silence that.
    */
   onError?: (error: unknown, phase: PersistPhase) => void;
   /** Passed to `deserialize` for state versions newer than the library reads. */
@@ -193,15 +197,39 @@ type Op = (s: EngineState) => EngineState;
 /** Most operations kept for replay onto a state that is still loading; past it the oldest go. */
 const MAX_QUEUE = 1000;
 
-function warnOnce(): (error: unknown, phase: PersistPhase) => void {
-  const warned = new Set<PersistPhase>();
-  return (error, phase) => {
-    if (!DEV || warned.has(phase)) return;
-    warned.add(phase);
-    console.warn(
-      `@oracular/react: the ${phase} failed; the store keeps working from the state it has. Pass onError to handle it.`,
-      error,
-    );
+function warn(error: unknown, phase: PersistPhase): void {
+  if (!DEV) return;
+  console.warn(
+    `@oracular/react: the ${phase} failed; the store keeps working from the state it has. Pass onError to handle it.`,
+    error,
+  );
+}
+
+/** The phases a store reports once per run of failures; see {@link IntentStoreOptions.onError}. */
+type RunPhase = Exclude<PersistPhase, 'parse'>;
+
+/**
+ * Reports each run of read, write or clear failures once. The first failure of a phase reaches
+ * `handler`; the ones that follow are dropped until that phase has worked again, and the next
+ * failure after that is a new run. A storage that stays blocked or full fails on every user
+ * action: that is one report, not one per click.
+ *
+ * `'parse'` passes straight through. The store already reports stored data it cannot parse once
+ * per content and does not read the same bytes again, and different bytes are news.
+ */
+function oncePerRun(handler: (error: unknown, phase: PersistPhase) => void) {
+  const failing = new Set<RunPhase>();
+  return {
+    failed(error: unknown, phase: PersistPhase): void {
+      if (phase !== 'parse') {
+        if (failing.has(phase)) return;
+        failing.add(phase);
+      }
+      handler(error, phase);
+    },
+    recovered(phase: RunPhase): void {
+      failing.delete(phase);
+    },
   };
 }
 
@@ -213,7 +241,8 @@ export function createIntentStore(
   const clock = storeClock(opts);
   const now = clock.now;
   const saveDelay = opts.saveDelay ?? 250;
-  const onError = opts.onError ?? warnOnce();
+  const report = oncePerRun(opts.onError ?? warn);
+  const onError = report.failed;
   const initial = createState(config);
   let state = initial;
   /** What a fresh state serializes to. An empty key holds the same, so it counts as saved. */
@@ -329,6 +358,7 @@ export function createIntentStore(
     // The operations this write holds; those made while it is in flight stay queued.
     const covered = queue?.length;
     const landed = (): void => {
+      report.recovered('save');
       if (gen !== generation) return;
       lastSaved = written;
       queue?.splice(0, covered);
@@ -448,6 +478,7 @@ export function createIntentStore(
         onError(error, 'load');
         return;
       }
+      report.recovered('load');
       if (gen !== generation) return;
       if (json === null || json === undefined) {
         // Nothing stored (an adapter written in JavaScript may say `undefined`): the state in
@@ -528,6 +559,7 @@ export function createIntentStore(
               await adapter.save(json);
               if (gen === generation) lastSaved = json;
             }
+            report.recovered('clear');
           } catch (error) {
             onError(error, 'clear');
           }
