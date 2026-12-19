@@ -24,7 +24,7 @@ Individual steps:
 | `npm run build`         | tsup → `dist/`: the main entry and the bin, then `oracular/presets`, then `oracular/inspect` (each ESM, CJS, `.d.ts`); the subpaths build in turn so a build running at the same time can never clean their declarations away |
 | `npm run smoke`         | runs the built output through the `exports` map in CJS and ESM, and the bin on the fixture logs |
 | `npm run size`          | size-limit: min+gzip size of the ESM build against the budget in `.size-limit.json` |
-| `npm run pack:check`    | packs the package, asserts the exact file list, runs publint (strict) and attw on the tarball |
+| `npm run pack:check`    | packs the package, asserts the exact file list and that the packed `package.json` is the repository's without `workspaces`, runs publint (strict) and attw on the tarball |
 | `npm run docs:dev`      | the documentation site locally (regenerates the API reference first) |
 | `npm run docs:build`    | builds the site; dead links fail the build                    |
 | `npm run docs:gif`      | re-records `assets/inspector.gif` from the React example on its virtual clock, through the system Chrome (`playwright-core`, no browser download); deterministic on one machine, fonts differ across OSes |
@@ -77,8 +77,9 @@ examples/       quickstart.ts: the README's first code block, byte for byte; ret
 packages/react/ `@oracular/react`: the store, the hook, the provider and the persistence adapters,
                 a workspace package with its own version, changelog, tests, smoke, size budget and
                 pack check, and `oracular` as a peer dependency
-scripts/        smoke scripts run against dist/ in CI on Node 18 and 20, pack-check, the
-                generated docs tables, and the state fixture generator
+scripts/        smoke scripts run against dist/ in CI on Node 18 and 20, pack-check, pack-manifest
+                (the prepack and postpack hooks that keep `workspaces` out of the published
+                package.json), the generated docs tables, and the state fixture generator
 schema/         config.schema.json, the JSON Schema for the config: published in the tarball and
                 copied to docs/public byte for byte (tests/schema.test.ts checks both, and pins
                 the schema's keys and bounds to src/config.ts)
